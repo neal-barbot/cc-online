@@ -21,6 +21,8 @@ import { ToolMetricsService } from './services/ToolMetricsService.js';
 import { NotificationService } from './services/notification-service.js';
 import { WebPushService } from './services/web-push-service.js';
 import { geminiService } from './services/gemini-service.js';
+import { LocalStoreService } from './services/local-store-service.js';
+import { RuntimeSessionService } from './services/runtime-session-service.js';
 import { ClaudeRouterService } from './services/claude-router-service.js';
 import { 
   StreamEvent,
@@ -37,6 +39,7 @@ import { createStreamingRoutes } from './routes/streaming.routes.js';
 import { createWorkingDirectoriesRoutes } from './routes/working-directories.routes.js';
 import { createConfigRoutes } from './routes/config.routes.js';
 import { createGeminiRoutes } from './routes/gemini.routes.js';
+import { createSessionsRoutes } from './routes/sessions.routes.js';
 import { createNotificationsRoutes } from './routes/notifications.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { requestLogger } from './middleware/request-logger.js';
@@ -67,6 +70,8 @@ export class CUIServer {
   private toolMetricsService: ToolMetricsService;
   private notificationService: NotificationService;
   private webPushService: WebPushService;
+  private localStoreService: LocalStoreService;
+  private runtimeSessionService: RuntimeSessionService;
   private routerService?: ClaudeRouterService;
   private logger: Logger;
   private port: number;
@@ -110,6 +115,12 @@ export class CUIServer {
     this.workingDirectoriesService = new WorkingDirectoriesService(this.historyReader, this.logger);
     this.notificationService = new NotificationService();
     this.webPushService = WebPushService.getInstance();
+    this.localStoreService = new LocalStoreService();
+    this.runtimeSessionService = new RuntimeSessionService(
+      this.processManager,
+      this.conversationStatusManager,
+      this.localStoreService
+    );
     
     // Wire up notification service
     this.processManager.setNotificationService(this.notificationService);
@@ -459,6 +470,8 @@ export class CUIServer {
     this.app.use('/api/permissions', createPermissionRoutes(this.permissionTracker));
     // Notifications routes - before auth (needed for service worker subscription on first load)
     this.app.use('/api/notifications', createNotificationsRoutes(this.webPushService));
+    // Runtime sessions routes for external orchestrators
+    this.app.use('/sessions', createSessionsRoutes(this.runtimeSessionService, this.streamManager));
     
     // Apply auth middleware to all other API routes unless skipAuthToken is set
     if (!this.configOverrides?.skipAuthToken) {
