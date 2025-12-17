@@ -31,5 +31,6 @@ export const envConfigs = {
   db_max_connections: process.env.DB_MAX_CONNECTIONS || '1',
   auth_url: process.env.AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || '',
   auth_secret: process.env.AUTH_SECRET ?? '', // openssl rand -base64 32
+  local_kb_store_dir: process.env.LOCAL_KB_STORE_DIR,
   version: packageJson.version,
 };

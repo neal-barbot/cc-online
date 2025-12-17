@@ -87,6 +87,11 @@
           "title": "AI 对话",
           "url": "/admin/chats",
           "icon": "MessageCircle"
+        },
+        {
+          "title": "知识库",
+          "url": "/admin/kb",
+          "icon": "Book"
         }
       ]
     }

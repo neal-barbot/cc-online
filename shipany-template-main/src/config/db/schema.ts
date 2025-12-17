@@ -5,6 +5,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export const user = pgTable(
@@ -537,5 +538,24 @@ export const chatMessage = pgTable(
   (table) => [
     index('idx_chat_message_chat_id').on(table.chatId, table.status),
     index('idx_chat_message_user_id').on(table.userId, table.status),
+  ]
+);
+
+export const kbDocument = pgTable(
+  'kb_document',
+  {
+    id: text('id').primaryKey(),
+    filename: text('filename').notNull(),
+    storageKey: text('storage_key').notNull(),
+    status: text('status').notNull().default('uploaded'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at')
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index('idx_kb_document_status').on(table.status),
+    uniqueIndex('uq_kb_document_storage_key').on(table.storageKey),
   ]
 );

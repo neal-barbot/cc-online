@@ -87,6 +87,11 @@
           "title": "AI Chats",
           "url": "/admin/chats",
           "icon": "MessageCircle"
+        },
+        {
+          "title": "Knowledge Base",
+          "url": "/admin/kb",
+          "icon": "Book"
         }
       ]
     }
