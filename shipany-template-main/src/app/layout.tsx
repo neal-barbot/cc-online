@@ -105,6 +105,7 @@ export default async function RootLayout({
       lang={locale}
       className={`${notoSansMono.variable} ${merriweather.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
+      translate="no"
     >
       <head>
         <link rel="icon" href="/favicon.ico" />
@@ -144,7 +145,7 @@ export default async function RootLayout({
         {/* inject customer service head scripts */}
         {customerServiceHeadScripts}
       </head>
-      <body suppressHydrationWarning className="overflow-x-hidden">
+      <body suppressHydrationWarning className="overflow-x-hidden" translate="no">
         <NextTopLoader
           color="#6466F1"
           initialPosition={0.08}

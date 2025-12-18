@@ -58,6 +58,23 @@ export function SignIn({
       return;
     }
 
+    const agentStart = Date.now();
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/a69aa34f-cdaf-4dc1-97d2-b6f86cf916bb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'debug-session',
+        runId: 'run1',
+        hypothesisId: 'H2',
+        location: 'shared/blocks/sign/sign-in.tsx:handleSignIn',
+        message: 'handleSignIn started',
+        data: { callbackUrl },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+
     if (!email || !password) {
       toast.error('email and password are required');
       return;
@@ -72,11 +89,59 @@ export function SignIn({
       {
         onRequest: (ctx) => {
           setLoading(true);
+          // #region agent log
+          fetch('http://127.0.0.1:7242/ingest/a69aa34f-cdaf-4dc1-97d2-b6f86cf916bb', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: 'debug-session',
+              runId: 'run1',
+              hypothesisId: 'H2',
+              location: 'shared/blocks/sign/sign-in.tsx:onRequest',
+              message: 'signIn request sent',
+              data: {},
+              timestamp: Date.now(),
+            }),
+          }).catch(() => {});
+          // #endregion
         },
         onResponse: (ctx) => {
           setLoading(false);
+          // #region agent log
+          fetch('http://127.0.0.1:7242/ingest/a69aa34f-cdaf-4dc1-97d2-b6f86cf916bb', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: 'debug-session',
+              runId: 'run1',
+              hypothesisId: 'H2',
+              location: 'shared/blocks/sign/sign-in.tsx:onResponse',
+              message: 'signIn response received',
+              data: { durationMs: Date.now() - agentStart },
+              timestamp: Date.now(),
+            }),
+          }).catch(() => {});
+          // #endregion
         },
-        onSuccess: (ctx) => {},
+        onSuccess: (ctx) => {
+          // Use full page reload to ensure session is properly loaded
+          // #region agent log
+          fetch('http://127.0.0.1:7242/ingest/a69aa34f-cdaf-4dc1-97d2-b6f86cf916bb', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: 'debug-session',
+              runId: 'run1',
+              hypothesisId: 'H2',
+              location: 'shared/blocks/sign/sign-in.tsx:onSuccess',
+              message: 'signIn success, redirecting',
+              data: { durationMs: Date.now() - agentStart },
+              timestamp: Date.now(),
+            }),
+          }).catch(() => {});
+          // #endregion
+          window.location.href = callbackUrl;
+        },
         onError: (e: any) => {
           toast.error(e?.error?.message || 'sign in failed');
           setLoading(false);

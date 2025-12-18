@@ -1,15 +1,19 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
+import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
+import { drizzle as drizzleLibsql } from 'drizzle-orm/libsql';
+import { createClient } from '@libsql/client';
 import postgres from 'postgres';
 
 import { envConfigs } from '@/config';
 import { isCloudflareWorker } from '@/shared/lib/env';
 
 // Global database connection instance (singleton pattern)
-let dbInstance: ReturnType<typeof drizzle> | null = null;
-let client: ReturnType<typeof postgres> | null = null;
+let dbInstance: ReturnType<typeof drizzlePostgres> | ReturnType<typeof drizzleLibsql> | null = null;
+let postgresClient: ReturnType<typeof postgres> | null = null;
+let libsqlClient: ReturnType<typeof createClient> | null = null;
 
 export function db() {
   let databaseUrl = envConfigs.database_url;
+  const dbProvider = envConfigs.database_provider;
 
   let isHyperdrive = false;
 
@@ -29,6 +33,30 @@ export function db() {
     throw new Error('DATABASE_URL is not set');
   }
 
+  // SQLite / LibSQL support
+  if (dbProvider === 'sqlite' || databaseUrl.startsWith('file:')) {
+    // Singleton mode for SQLite
+    if (envConfigs.db_singleton_enabled === 'true') {
+      if (dbInstance) {
+        return dbInstance as ReturnType<typeof drizzleLibsql>;
+      }
+
+      libsqlClient = createClient({
+        url: databaseUrl,
+      });
+
+      dbInstance = drizzleLibsql(libsqlClient);
+      return dbInstance as ReturnType<typeof drizzleLibsql>;
+    }
+
+    // Non-singleton mode
+    const client = createClient({
+      url: databaseUrl,
+    });
+    return drizzleLibsql(client);
+  }
+
+  // PostgreSQL support (original code)
   // In Cloudflare Workers, create new connection each time
   if (isCloudflareWorker) {
     console.log('in Cloudflare Workers environment');
@@ -40,26 +68,26 @@ export function db() {
       connect_timeout: 5,
     });
 
-    return drizzle(client);
+    return drizzlePostgres(client);
   }
 
   // Singleton mode: reuse existing connection (good for traditional servers and serverless warm starts)
   if (envConfigs.db_singleton_enabled === 'true') {
     // Return existing instance if already initialized
     if (dbInstance) {
-      return dbInstance;
+      return dbInstance as ReturnType<typeof drizzlePostgres>;
     }
 
     // Create connection pool only once
-    client = postgres(databaseUrl, {
+    postgresClient = postgres(databaseUrl, {
       prepare: false,
       max: Number(envConfigs.db_max_connections) || 1, // Maximum connections in pool (default 1)
       idle_timeout: 30, // Idle connection timeout (seconds)
       connect_timeout: 10, // Connection timeout (seconds)
     });
 
-    dbInstance = drizzle({ client });
-    return dbInstance;
+    dbInstance = drizzlePostgres({ client: postgresClient });
+    return dbInstance as ReturnType<typeof drizzlePostgres>;
   }
 
   // Non-singleton mode: create new connection each time (good for serverless)
@@ -71,15 +99,21 @@ export function db() {
     connect_timeout: 10,
   });
 
-  return drizzle({ client: serverlessClient });
+  return drizzlePostgres({ client: serverlessClient });
 }
 
 // Optional: Function to close database connection (useful for testing or graceful shutdown)
 // Note: Only works in singleton mode
 export async function closeDb() {
-  if (envConfigs.db_singleton_enabled && client) {
-    await client.end();
-    client = null;
+  if (envConfigs.db_singleton_enabled) {
+    if (postgresClient) {
+      await postgresClient.end();
+      postgresClient = null;
+    }
+    if (libsqlClient) {
+      libsqlClient.close();
+      libsqlClient = null;
+    }
     dbInstance = null;
   }
 }

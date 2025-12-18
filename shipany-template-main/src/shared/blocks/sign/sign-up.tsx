@@ -103,7 +103,8 @@ export function SignUp({
         onSuccess: (ctx) => {
           // report affiliate
           reportAffiliate({ userEmail: email });
-          router.push(callbackUrl);
+          // Use full page reload to ensure session is properly loaded
+          window.location.href = callbackUrl;
         },
         onError: (e: any) => {
           toast.error(e?.error?.message || 'sign up failed');

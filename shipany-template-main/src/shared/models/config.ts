@@ -67,7 +67,24 @@ export const getConfigs = unstable_cache(
       return configs;
     }
 
+    const __agent_start = Date.now();
     const result = await db().select().from(config);
+    // #region agent log
+    fetch('http://127.0.0.1:7242/ingest/a69aa34f-cdaf-4dc1-97d2-b6f86cf916bb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: 'debug-session',
+        runId: 'run1',
+        hypothesisId: 'H1',
+        location: 'shared/models/config.ts:getConfigs',
+        message: 'getConfigs db select completed',
+        data: { durationMs: Date.now() - __agent_start, rows: result?.length ?? 0 },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+
     if (!result) {
       return configs;
     }

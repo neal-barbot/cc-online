@@ -4,23 +4,28 @@ overview: 在本地先用“单KB + 本地目录模拟OSS + ShipAny转发SSE”�
 todos:
   - id: shipany-kb-document-table
     content: 在ShipAny的Drizzle schema新增kb_document表，并生成/迁移数据库
-    status: pending
+    status: completed
+    progress: 已新增kb_document表(schema与手写迁移0001)，模型封装与本地保存服务完成；单元测试通过 (kb-document.test.ts, kb-local-store.test.ts)。
   - id: shipany-upload-md
     content: 实现管理员上传md到本地模拟存储目录并写入kb_document记录的API与最简页面/入口
-    status: pending
+    status: completed
+    progress: 新增POST /api/kb/upload-md，admin页面/admin/kb与导航入口，表单上传到LOCAL_KB_STORE_DIR并写入kb_document；Vitest覆盖上传服务和模型。
     dependencies:
       - shipany-kb-document-table
   - id: runtime-sessions-api
     content: 在CUI Server中新增/sessions start/stream/stop接口，维护sessionId->streamingId映射并通过SSE输出
-    status: pending
+    status: completed
+    progress: 新增RuntimeSessionService + LocalStoreService，限制并发/超时；路由/sessions/start|:id/stream|:id/stop接入StreamManager；单元测试覆盖。
   - id: runtime-local-store-workspace
     content: 实现LocalStoreService把storageKey对应md文件准备到workspace/kb/，并在start时强制只读工具与systemPrompt
-    status: pending
+    status: completed
+    progress: LocalStoreService复制校验markdown到workspace/kb，RuntimeSessionService强制只读工具与systemPrompt；相关测试通过。
     dependencies:
       - runtime-sessions-api
   - id: shipany-qa-start-and-stream-proxy
     content: 实现ShipAny的/api/qa/start调用Runtime启动会话，以及/api/qa/stream转发Runtime SSE到浏览器
-    status: pending
+    status: completed
+    progress: 新增/api/qa/start与/api/qa/stream调用Runtime_BASE_URL，汇总上传的kb_document；Vitest覆盖start/stream代理。
     dependencies:
       - shipany-upload-md
       - runtime-local-store-workspace

@@ -72,7 +72,10 @@ export function SignInForm({
           onResponse: (ctx) => {
             setLoading(false);
           },
-          onSuccess: (ctx) => {},
+          onSuccess: (ctx) => {
+            // Use full page reload to ensure session is properly loaded
+            window.location.href = callbackUrl;
+          },
           onError: (e: any) => {
             toast.error(e?.error?.message || 'sign in failed');
             setLoading(false);
