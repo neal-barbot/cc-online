@@ -20,7 +20,6 @@ export async function POST(req: Request) {
 
     const documents = await listKbDocuments({ status: 'uploaded', limit: 50 });
     const payload = {
-      userId: user.id,
       question,
       documents: documents.map((doc) => ({
         storageKey: doc.storageKey,
@@ -29,9 +28,15 @@ export async function POST(req: Request) {
     };
 
     const runtimeBase = envConfigs.runtime_base_url || 'http://localhost:3101';
+    // The verified identity travels in headers over the service-token
+    // authenticated hop; CUI ignores any userId in the body.
     const response = await fetch(`${runtimeBase}/sessions/start`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${envConfigs.runtime_service_token}`,
+        'x-cui-user-id': user.id,
+      },
       body: JSON.stringify(payload),
     });
 

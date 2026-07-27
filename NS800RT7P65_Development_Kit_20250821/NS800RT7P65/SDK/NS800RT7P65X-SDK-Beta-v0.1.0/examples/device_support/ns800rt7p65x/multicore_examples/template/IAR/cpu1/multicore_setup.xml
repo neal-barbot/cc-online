@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sessionSetup>
+    <partner>
+        <name>Partner0</name>
+        <workspace>$WS_PATH$</workspace>
+        <project>$PROJ_PATH$</project>
+        <config>Release</config>
+        <numberOfCores>1</numberOfCores>
+    </partner>
+    <partner>
+        <name>Partner1</name>
+        <workspace>$PROJ_DIR$\..\cpu2\template_cpu2.eww</workspace>
+        <project>template_cpu2</project>
+        <config>Release</config>
+        <numberOfCores>1</numberOfCores>
+        <attachToRunningTarget>true</attachToRunningTarget>
+    </partner>
+</sessionSetup>

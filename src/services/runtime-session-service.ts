@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { ClaudeProcessManager } from './claude-process-manager.js';
 import { ConversationStatusManager } from './conversation-status-manager.js';
 import { LocalStoreService, LocalDocument } from './local-store-service.js';
+import { SessionInfoService } from './session-info-service.js';
+import { UsageStatsService } from './usage-stats-service.js';
 import { createLogger, type Logger } from './logger.js';
 
 export interface StartRuntimeSessionRequest {
@@ -12,10 +14,13 @@ export interface StartRuntimeSessionRequest {
   documents: LocalDocument[];
 }
 
-interface RuntimeSession {
+export interface RuntimeSession {
   sessionId: string;
   streamingId: string;
   userId: string;
+  workspacePath: string;
+  /** Shared sessions may be observed (read-only) by other team members */
+  shared: boolean;
 }
 
 interface RuntimeSessionOptions {
@@ -25,12 +30,16 @@ interface RuntimeSessionOptions {
   allowedTools: string[];
   disallowedTools: string[];
   systemPrompt: string;
+  /** Live view of the team daily-quota setting; undefined/0 = unlimited */
+  getDailyQuota?: () => number | undefined;
 }
 
 export class RuntimeSessionService extends EventEmitter {
   private processManager: ClaudeProcessManager;
   private conversationStatusManager: ConversationStatusManager;
   private localStoreService: LocalStoreService;
+  private sessionInfoService?: SessionInfoService;
+  private usageStatsService?: UsageStatsService;
   private options: RuntimeSessionOptions;
   private logger: Logger;
 
@@ -43,12 +52,16 @@ export class RuntimeSessionService extends EventEmitter {
     processManager: ClaudeProcessManager,
     conversationStatusManager: ConversationStatusManager,
     localStoreService: LocalStoreService,
-    options?: Partial<RuntimeSessionOptions>
+    options?: Partial<RuntimeSessionOptions>,
+    sessionInfoService?: SessionInfoService,
+    usageStatsService?: UsageStatsService
   ) {
     super();
     this.processManager = processManager;
     this.conversationStatusManager = conversationStatusManager;
     this.localStoreService = localStoreService;
+    this.sessionInfoService = sessionInfoService;
+    this.usageStatsService = usageStatsService;
     this.logger = createLogger('RuntimeSessionService');
 
     this.options = {
@@ -79,6 +92,18 @@ export class RuntimeSessionService extends EventEmitter {
     return this.sessionToStreaming.get(sessionId)?.streamingId;
   }
 
+  getSession(sessionId: string): RuntimeSession | undefined {
+    return this.sessionToStreaming.get(sessionId);
+  }
+
+  getOwnerByStreamingId(streamingId: string): string | undefined {
+    const sessionId = this.streamingToSession.get(streamingId);
+    if (!sessionId) {
+      return undefined;
+    }
+    return this.sessionToStreaming.get(sessionId)?.userId;
+  }
+
   getActiveSessionCount(): number {
     return this.sessionToStreaming.size;
   }
@@ -91,7 +116,8 @@ export class RuntimeSessionService extends EventEmitter {
     const workspaceId = uuidv4();
     const workspacePath = await this.localStoreService.prepareWorkspace(
       workspaceId,
-      request.documents || []
+      request.documents || [],
+      request.userId
     );
 
     const { streamingId, systemInit } =
@@ -102,6 +128,7 @@ export class RuntimeSessionService extends EventEmitter {
         disallowedTools: this.options.disallowedTools,
         systemPrompt: this.options.systemPrompt,
         permissionMode: 'default',
+        userId: request.userId,
       });
 
     const sessionId = systemInit.session_id;
@@ -109,7 +136,31 @@ export class RuntimeSessionService extends EventEmitter {
       sessionId,
       streamingId,
       userId: request.userId,
+      workspacePath,
+      shared: false,
     });
+
+    try {
+      this.usageStatsService?.recordSessionStart(request.userId, sessionId);
+    } catch (error) {
+      this.logger.warn('Failed to record usage event', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (this.sessionInfoService) {
+      try {
+        await this.sessionInfoService.updateSessionInfo(sessionId, {
+          user_id: request.userId,
+        });
+      } catch (error) {
+        this.logger.error('Failed to record session owner', error, {
+          sessionId,
+          userId: request.userId,
+        });
+      }
+    }
 
     this.conversationStatusManager.registerActiveSession(streamingId, sessionId, {
       initialPrompt: request.question,
@@ -169,6 +220,15 @@ export class RuntimeSessionService extends EventEmitter {
     if (session) {
       this.streamingToSession.delete(session.streamingId);
       this.userSessions.delete(session.userId);
+      this.localStoreService
+        .cleanupWorkspace(session.workspacePath)
+        .catch((error) => {
+          this.logger.warn('Failed to clean up workspace', {
+            sessionId,
+            workspacePath: session.workspacePath,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
     }
     this.sessionToStreaming.delete(sessionId);
 
@@ -177,6 +237,18 @@ export class RuntimeSessionService extends EventEmitter {
       clearTimeout(timer);
       this.sessionTimers.delete(sessionId);
     }
+  }
+
+  /**
+   * Mark a session as shared (observable by other team members) or private.
+   */
+  setShared(sessionId: string, shared: boolean): boolean {
+    const session = this.sessionToStreaming.get(sessionId);
+    if (!session) {
+      return false;
+    }
+    this.sessionToStreaming.set(sessionId, { ...session, shared });
+    return true;
   }
 
   private ensureLimits(userId: string) {
@@ -189,6 +261,14 @@ export class RuntimeSessionService extends EventEmitter {
 
     if (this.sessionToStreaming.size >= this.options.globalLimit) {
       throw new Error('Global session limit reached');
+    }
+
+    const quota = this.options.getDailyQuota?.();
+    if (quota && quota > 0 && this.usageStatsService) {
+      const usedToday = this.usageStatsService.countSessionsToday(userId);
+      if (usedToday >= quota) {
+        throw new Error(`Daily session limit reached (${usedToday}/${quota})`);
+      }
     }
   }
 

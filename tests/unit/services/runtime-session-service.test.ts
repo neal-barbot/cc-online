@@ -23,6 +23,7 @@ describe('RuntimeSessionService', () => {
     });
     localStoreService = {
       prepareWorkspace: vi.fn(),
+      cleanupWorkspace: vi.fn().mockResolvedValue(undefined),
     } as any;
     conversationStatusManager = {
       registerActiveSession: vi.fn(),

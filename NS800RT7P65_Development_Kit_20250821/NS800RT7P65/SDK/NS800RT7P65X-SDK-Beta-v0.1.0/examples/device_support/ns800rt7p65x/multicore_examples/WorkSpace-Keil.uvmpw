@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<ProjectWorkspace xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_mpw.xsd">
+  <SchemaVersion>1.0</SchemaVersion>
+  <Header>### uVision Project, (C) Keil Software</Header>
+  <WorkspaceName>WorkSpace</WorkspaceName>
+  <project>
+    <PathAndName>.\adc_epwm\MDK\cpu1\adc_epwm_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\adc_epwm\MDK\cpu2\adc_epwm_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\epwm_updown_interrupt\MDK\cpu1\epwm_updown_interrupt_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\epwm_updown_interrupt\MDK\cpu2\epwm_updown_interrupt_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\mu_event_interrupt\MDK\cpu1\mu_event_interrupt_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\mu_event_interrupt\MDK\cpu2\mu_event_interrupt_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\mu_message_transmission\MDK\cpu1\mu_message_transmission_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\mu_message_transmission\MDK\cpu2\mu_message_transmission_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\pwr_standby_mode\MDK\cpu1\pwr_standby_mode_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\pwr_standby_mode\MDK\cpu2\pwr_standby_mode_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\sema_shared_peripheral\MDK\cpu1\sema_shared_peripheral_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\sema_shared_peripheral\MDK\cpu2\sema_shared_peripheral_cpu2.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\template\MDK\cpu1\template_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\template\MDK\cpu2\template_cpu2.uvprojx</PathAndName>
+  </project>
+</ProjectWorkspace>

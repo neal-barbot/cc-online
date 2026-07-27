@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\cpu1\epwm_updown_interrupt_cpu1.ewp</path>
+  </project>
+  <project>
+    <path>$WS_DIR$\cpu2\epwm_updown_interrupt_cpu2.ewp</path>
+  </project>
+  <batchBuild>
+    <batchDefinition>
+      <name>epwm_updown_interrupt</name>
+      <member>
+        <project>epwm_updown_interrupt_cpu1</project>
+        <configuration>Release</configuration>
+      </member>
+      <member>
+        <project>epwm_updown_interrupt_cpu2</project>
+        <configuration>Release</configuration>
+      </member>
+    </batchDefinition>
+  </batchBuild>
+</workspace>

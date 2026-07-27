@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\cpu1\pwr_standby_mode_cpu1.ewp</path>
+  </project>
+  <project>
+    <path>$WS_DIR$\cpu2\pwr_standby_mode_cpu2.ewp</path>
+  </project>
+  <batchBuild>
+    <batchDefinition>
+      <name>pwr_standby_mode</name>
+      <member>
+        <project>pwr_standby_mode_cpu1</project>
+        <configuration>Release</configuration>
+      </member>
+      <member>
+        <project>pwr_standby_mode_cpu2</project>
+        <configuration>Release</configuration>
+      </member>
+    </batchDefinition>
+  </batchBuild>
+</workspace>

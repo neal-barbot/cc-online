@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+.git
+.claude
+shipany-template-main
+NS800RT7P65_Development_20250821
+NS800RT7P65_Development_Kit_20250821
+process
+docs
+tests
+*.log
+.DS_Store

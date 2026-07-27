@@ -1,0 +1,108 @@
+/***********************************************************************
+*                    SEGGER Microcontroller GmbH                       *
+*                        The Embedded Experts                          *
+************************************************************************
+*                                                                      *
+*                  (c) SEGGER Microcontroller GmbH                     *
+*                        All rights reserved                           *
+*                          www.segger.com                              *
+*                                                                      *
+************************************************************************
+*                                                                      *
+************************************************************************
+*                                                                      *
+*                                                                      *
+*  Licensing terms                                                     *
+*                                                                      *
+* This software may be distributed to your customers free of charge.   *
+* This grant of redistribution does not entitle YOU or enduser to      *
+* receive from SEGGER hard-copy documentation, technical support,      *
+* phone assistance, or enhancements or updates to the Software unless  *
+* a specific agreement clearly states otherwise.                       *
+*                                                                      *
+*                                                                      *
+* THIS SOFTWARE IS PROVIDED BY COPYRIGHT HOLDER "AS IS" AND ANY        *
+* EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE    *
+* IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR   *
+* PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL COPYRIGHT HOLDER BE        *
+* LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,     *
+* OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,             *
+* PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR   *
+* PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY  *
+* OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT         *
+* (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE    *
+* USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH     *
+* DAMAGE.                                                              *
+*                                                                      *
+************************************************************************
+
+-------------------------- END-OF-HEADER -----------------------------
+
+Purpose: Contains device specific handling for NS NS800RT7XXX.
+Literature:
+  [1]  J-Link User Guide
+*/
+
+/*********************************************************************
+*
+*       Constants (similar to defines)
+*
+**********************************************************************
+*/
+//
+// Device specific defines
+//
+__constant U32 _INDEX_AHB_AP_CORTEX_M7_CORE1      = 0;
+__constant U32 _INDEX_AHB_AP_CORTEX_M7_CORE2      = 2;
+
+/*********************************************************************
+*
+*       Static code
+*
+**********************************************************************
+*/
+
+/*********************************************************************
+*
+*       Global functions
+*
+**********************************************************************
+*/
+
+/*********************************************************************
+*
+*       ConfigTargetSettings()
+*
+*  Function description
+*    Called before InitTarget(). Mainly used to set some global DLL variables to customize the normal connect procedure.
+*    For ARM CoreSight devices this may be specifying the base address of some CoreSight components (ETM, ...)
+*    that cannot be automatically detected by J-Link due to erroneous ROM tables etc.
+*    May also be used to specify the device name in case debugger does not pass it to the DLL.
+*
+*  Notes
+*    (1) May not, under absolutely NO circumstances, call any API functions that perform target communication.
+*    (2) Should only set some global DLL variables
+*/
+void ConfigTargetSettings(void) { 
+  //
+  // NS NS800RT7XXX (1x Cortex-M7 and 1x Cortex-M7)
+  // DAP AP layout:
+  //   AP[0]: AHB-AP => Cortex-M7-Core1
+  //   AP[2]: AHB-AP => Cortex-M7-Core2
+  //
+  JLINK_SYS_Report("J-Link script: ConfigTargetSettings()");
+  
+  JLINK_CORESIGHT_AddAP(0, CORESIGHT_AHB_AP);
+  JLINK_CORESIGHT_AddAP(1, CORESIGHT_AHB_AP);
+  JLINK_CORESIGHT_AddAP(2, CORESIGHT_AHB_AP);
+  // This is the AP that describes the AHB-AP that is connected to the Cortex-M7
+  JLINK_CORESIGHT_IndexAHBAPToUse = _INDEX_AHB_AP_CORTEX_M7_CORE2;           
+  //
+  // No need to set CoreBaseAddr for Cortex-M as it is the same for all Cortex-M cores
+  //
+  JLINK_CPU = CORTEX_M7;                         // Let J-Link software know that we are connected to a Cortex-M7
+
+  return 0;
+}
+
+/*************************** end of file ****************************/

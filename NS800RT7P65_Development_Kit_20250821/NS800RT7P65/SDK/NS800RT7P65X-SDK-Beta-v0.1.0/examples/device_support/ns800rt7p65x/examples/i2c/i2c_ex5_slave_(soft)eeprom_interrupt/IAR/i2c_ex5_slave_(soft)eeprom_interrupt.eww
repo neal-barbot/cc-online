@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\i2c_ex5_slave_(soft)eeprom_interrupt.ewp</path>
+  </project>
+  <batchBuild />
+</workspace>

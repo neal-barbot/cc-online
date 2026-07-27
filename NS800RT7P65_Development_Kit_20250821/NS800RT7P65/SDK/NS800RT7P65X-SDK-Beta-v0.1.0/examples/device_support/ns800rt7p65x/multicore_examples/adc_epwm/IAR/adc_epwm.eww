@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\cpu1\adc_epwm_cpu1.ewp</path>
+  </project>
+  <project>
+    <path>$WS_DIR$\cpu2\adc_epwm_cpu2.ewp</path>
+  </project>
+  <batchBuild>
+    <batchDefinition>
+      <name>adc_epwm</name>
+      <member>
+        <project>adc_epwm_cpu1</project>
+        <configuration>Release</configuration>
+      </member>
+      <member>
+        <project>adc_epwm_cpu2</project>
+        <configuration>Release</configuration>
+      </member>
+    </batchDefinition>
+  </batchBuild>
+</workspace>

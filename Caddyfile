@@ -1,0 +1,10 @@
+# Automatic HTTPS for the CUI runtime server.
+# Set CUI_DOMAIN in .env (e.g. cui.example.com) — the domain's DNS A record
+# must point at this server before first start so certificates can be issued.
+
+{$CUI_DOMAIN} {
+	# flush_interval -1 keeps SSE streams unbuffered
+	reverse_proxy cui:3001 {
+		flush_interval -1
+	}
+}

@@ -28,6 +28,14 @@ const CUI_SERVER_URL = process.env.CUI_SERVER_URL || `http://localhost:${process
 // Get CUI streaming ID from environment (passed by ClaudeProcessManager)
 const CUI_STREAMING_ID = process.env.CUI_STREAMING_ID;
 
+// Per-run token for authenticating callbacks to the CUI server
+const CUI_INTERNAL_TOKEN = process.env.CUI_INTERNAL_TOKEN;
+
+const requestHeaders: Record<string, string> = {
+  'Content-Type': 'application/json',
+  ...(CUI_INTERNAL_TOKEN ? { Authorization: `Bearer ${CUI_INTERNAL_TOKEN}` } : {}),
+};
+
 // Create MCP server
 const server = new Server({
   name: 'cui-permissions',
@@ -76,9 +84,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // Send the permission request to CUI server
     const response = await fetch(`${CUI_SERVER_URL}/api/permissions/notify`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: requestHeaders,
       body: JSON.stringify({
         toolName: tool_name,
         toolInput: input,
@@ -110,7 +116,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         logger.warn('Permission request timed out', { tool_name, permissionRequestId });
         const timeoutResponse = {
           behavior: 'deny',
-          message: 'Permission request timed out after 10 minutes after user did not respond',
+          message: 'Permission request timed out after 1 hour without a user response',
         };
         return {
           content: [{
@@ -125,9 +131,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         `${CUI_SERVER_URL}/api/permissions?streamingId=${CUI_STREAMING_ID}&status=pending`,
         {
           method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: requestHeaders,
         }
       );
 
@@ -146,9 +150,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           `${CUI_SERVER_URL}/api/permissions?streamingId=${CUI_STREAMING_ID}`,
           {
             method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers: requestHeaders,
           }
         );
 

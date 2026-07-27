@@ -1,0 +1,9 @@
+; NS NS800RT7XXX (Cortex-M7 + Cortex-M7)
+
+; Emulator TDI
+
+; All cores share the same CoreSight DAP
+ "CM7_0" "Cortex-M7:0"
++"CM7_1" "Cortex-M7:2"
+
+; End of file

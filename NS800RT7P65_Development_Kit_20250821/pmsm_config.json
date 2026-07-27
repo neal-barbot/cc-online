@@ -1,0 +1,166 @@
+{
+  "project": {
+    "name": "PMSM_Motor_Control",
+    "description": "三相永磁同步电机FOC控制系统",
+    "version": "1.0.0",
+    "target_mcu": "NS800RT7P65"
+  },
+  "motor_parameters": {
+    "type": "PMSM",
+    "pole_pairs": 4,
+    "max_current": 20.0,
+    "max_speed": 3000,
+    "rated_power": 2000,
+    "resistance": 0.1,
+    "inductance_d": 0.001,
+    "inductance_q": 0.001,
+    "flux_linkage": 0.08
+  },
+  "system_config": {
+    "system_clock": 400000000,
+    "pwm_frequency": 20000,
+    "current_loop_frequency": 10000,
+    "speed_loop_frequency": 1000,
+    "dc_bus_voltage": 48.0
+  },
+  "peripherals": {
+    "EPWM": {
+      "instances": [
+        {
+          "instance": 1,
+          "pins": {
+            "PWM1A": "PA0",
+            "PWM1B": "PA1"
+          },
+          "frequency": 20000,
+          "dead_time": 2000,
+          "fault_enabled": true
+        },
+        {
+          "instance": 2,
+          "pins": {
+            "PWM2A": "PA2",
+            "PWM2B": "PA3"
+          },
+          "frequency": 20000,
+          "dead_time": 2000,
+          "fault_enabled": true
+        },
+        {
+          "instance": 3,
+          "pins": {
+            "PWM3A": "PA4",
+            "PWM3B": "PA5"
+          },
+          "frequency": 20000,
+          "dead_time": 2000,
+          "fault_enabled": true
+        }
+      ]
+    },
+    "SDFM": {
+      "instances": [
+        {
+          "instance": 1,
+          "pin": "PC0",
+          "oversampling_ratio": 256,
+          "effective_bits": 16,
+          "filter_type": "Sinc3",
+          "gain": 0.0001
+        },
+        {
+          "instance": 2,
+          "pin": "PC1",
+          "oversampling_ratio": 256,
+          "effective_bits": 16,
+          "filter_type": "Sinc3",
+          "gain": 0.0001
+        },
+        {
+          "instance": 3,
+          "pin": "PC2",
+          "oversampling_ratio": 256,
+          "effective_bits": 16,
+          "filter_type": "Sinc3",
+          "gain": 0.0001
+        }
+      ]
+    },
+    "EQEP": {
+      "instance": 1,
+      "pins": {
+        "EQEP1A": "PB0",
+        "EQEP1B": "PB1",
+        "EQEP1I": "PB2"
+      },
+      "max_frequency": 100000,
+      "resolution": 2500
+    },
+    "FlexCAN": {
+      "instance": 1,
+      "pins": {
+        "CAN_TX": "PA6",
+        "CAN_RX": "PA7"
+      },
+      "baud_rate": 500000,
+      "protocol": "CANopen",
+      "node_id": 1
+    }
+  },
+  "control_parameters": {
+    "current_controller_d": {
+      "kp": 3.0,
+      "ki": 800.0,
+      "output_limit": 27.7
+    },
+    "current_controller_q": {
+      "kp": 3.0,
+      "ki": 800.0,
+      "output_limit": 27.7
+    },
+    "speed_controller": {
+      "kp": 0.02,
+      "ki": 0.5,
+      "output_limit": 20.0
+    }
+  },
+  "protection_config": {
+    "over_current_threshold": 24.0,
+    "over_current_delay": 10,
+    "over_temperature_threshold": 85.0,
+    "voltage_under_threshold": 30.0,
+    "voltage_over_threshold": 60.0,
+    "communication_timeout": 1000
+  },
+  "memory_map": {
+    "cpu1_flash": {
+      "origin": "0x00000000",
+      "length": "512K"
+    },
+    "cpu2_flash": {
+      "origin": "0x00080000",
+      "length": "512K"
+    },
+    "cpu1_sram": {
+      "origin": "0x20000000",
+      "length": "128K"
+    },
+    "shared_sram": {
+      "origin": "0x20020000",
+      "length": "64K"
+    },
+    "cpu2_sram": {
+      "origin": "0x20030000",
+      "length": "128K"
+    }
+  },
+  "canopen_ods": {
+    "device_name": "PMSM_Driver",
+    "vendor_name": "NovoSense",
+    "product_code": 1001,
+    "revision_number": 1,
+    "serial_number": "NS001",
+    "baud_rate": 500000,
+    "node_id": 1
+  }
+}

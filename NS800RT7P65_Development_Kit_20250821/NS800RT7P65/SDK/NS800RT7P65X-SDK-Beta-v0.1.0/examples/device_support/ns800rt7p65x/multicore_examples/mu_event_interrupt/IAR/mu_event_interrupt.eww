@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\cpu1\mu_event_interrupt_cpu1.ewp</path>
+  </project>
+  <project>
+    <path>$WS_DIR$\cpu2\mu_event_interrupt_cpu2.ewp</path>
+  </project>
+  <batchBuild>
+    <batchDefinition>
+      <name>mu_event_interrupt</name>
+      <member>
+        <project>mu_event_interrupt_cpu1</project>
+        <configuration>Release</configuration>
+      </member>
+      <member>
+        <project>mu_event_interrupt_cpu2</project>
+        <configuration>Release</configuration>
+      </member>
+    </batchDefinition>
+  </batchBuild>
+</workspace>

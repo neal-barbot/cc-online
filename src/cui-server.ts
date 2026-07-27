@@ -1,5 +1,6 @@
 import express, { Express } from 'express';
 import * as path from 'path';
+import * as crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { displayServerStartup } from './utils/server-startup.js';
@@ -24,6 +25,9 @@ import { geminiService } from './services/gemini-service.js';
 import { LocalStoreService } from './services/local-store-service.js';
 import { RuntimeSessionService } from './services/runtime-session-service.js';
 import { ClaudeRouterService } from './services/claude-router-service.js';
+import { UserSettingsService } from './services/user-settings-service.js';
+import { UsageStatsService } from './services/usage-stats-service.js';
+import { createTeamRoutes } from './routes/team.routes.js';
 import { 
   StreamEvent,
   CUIError,
@@ -45,7 +49,8 @@ import { errorHandler } from './middleware/error-handler.js';
 import { requestLogger } from './middleware/request-logger.js';
 import { createCorsMiddleware } from './middleware/cors-setup.js';
 import { queryParser } from './middleware/query-parser.js';
-import { authMiddleware, createAuthMiddleware } from './middleware/auth.js';
+import { createAuthMiddleware } from './middleware/auth.js';
+import { createServiceAuthMiddleware } from './middleware/service-auth.js';
 
 // ViteExpress will be imported dynamically in initialize() if needed
 let ViteExpress: typeof import('vite-express') | undefined;
@@ -71,12 +76,15 @@ export class CUIServer {
   private notificationService: NotificationService;
   private webPushService: WebPushService;
   private localStoreService: LocalStoreService;
+  private usageStatsService: UsageStatsService;
   private runtimeSessionService: RuntimeSessionService;
   private routerService?: ClaudeRouterService;
   private logger: Logger;
   private port: number;
   private host: string;
   private configOverrides?: { port?: number; host?: string; token?: string; skipAuthToken?: boolean };
+  /** Per-run token used by the MCP permission server to call back into /api/permissions */
+  private internalAuthToken: string;
 
   constructor(configOverrides?: { port?: number; host?: string; token?: string; skipAuthToken?: boolean }) {
     this.app = express();
@@ -89,6 +97,10 @@ export class CUIServer {
     
     // Initialize config service first
     this.configService = ConfigService.getInstance();
+
+    // Fresh internal token per server run; injected into spawned Claude
+    // processes so the MCP permission server can authenticate its callbacks
+    this.internalAuthToken = crypto.randomBytes(32).toString('hex');
     
     // Will be set after config is loaded
     this.port = 0;
@@ -109,6 +121,8 @@ export class CUIServer {
     this.toolMetricsService = new ToolMetricsService();
     this.fileSystemService = new FileSystemService();
     this.processManager = new ClaudeProcessManager(this.historyReader, this.statusTracker, undefined, undefined, this.toolMetricsService, this.sessionInfoService, this.fileSystemService);
+    this.processManager.setInternalAuthToken(this.internalAuthToken);
+    this.processManager.setUserSettingsService(new UserSettingsService());
     this.streamManager = new StreamManager();
     this.permissionTracker = new PermissionTracker();
     this.mcpConfigGenerator = new MCPConfigGenerator(this.fileSystemService);
@@ -116,10 +130,22 @@ export class CUIServer {
     this.notificationService = new NotificationService();
     this.webPushService = WebPushService.getInstance();
     this.localStoreService = new LocalStoreService();
+    this.usageStatsService = new UsageStatsService();
     this.runtimeSessionService = new RuntimeSessionService(
       this.processManager,
       this.conversationStatusManager,
-      this.localStoreService
+      this.localStoreService,
+      {
+        getDailyQuota: () => {
+          try {
+            return this.configService.getConfig().team?.dailySessionQuota;
+          } catch {
+            return undefined;
+          }
+        }
+      },
+      this.sessionInfoService,
+      this.usageStatsService
     );
     
     // Wire up notification service
@@ -181,6 +207,9 @@ export class CUIServer {
       // Initialize router service if configured
       await this.initializeOrReloadRouter(config);
 
+      // Apply team permission policy
+      this.permissionTracker.setPolicy(config.team);
+
       // Apply overrides if provided (for tests and CLI options)
       this.port = this.configOverrides?.port ?? config.server.port;
       this.host = this.configOverrides?.host ?? config.server.host;
@@ -234,6 +263,7 @@ export class CUIServer {
       // Subscribe to configuration changes to hot-reload router when needed
       this.configService.onChange(async (newConfig) => {
         try {
+          this.permissionTracker.setPolicy(newConfig.team);
           await this.initializeOrReloadRouter(newConfig);
         } catch (error) {
           this.logger.error('Failed to reload router after config change', error);
@@ -462,32 +492,39 @@ export class CUIServer {
   }
 
   private setupRoutes(): void {
-    // System routes (includes health check) - before auth
-    this.app.use('/api/system', createSystemRoutes(this.processManager, this.historyReader));
-    this.app.use('/', createSystemRoutes(this.processManager, this.historyReader)); // For /health at root
-    
-    // Permission routes - before auth (needed for MCP server communication)
-    this.app.use('/api/permissions', createPermissionRoutes(this.permissionTracker));
-    // Notifications routes - before auth (needed for service worker subscription on first load)
-    this.app.use('/api/notifications', createNotificationsRoutes(this.webPushService));
-    // Runtime sessions routes for external orchestrators
-    this.app.use('/sessions', createSessionsRoutes(this.runtimeSessionService, this.streamManager));
-    
-    // Apply auth middleware to all other API routes unless skipAuthToken is set
+    // Unauthenticated health checks only — everything else requires a token
+    this.app.get('/health', (req, res) => res.json({ status: 'ok' }));
+    this.app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+    // Runtime sessions for external orchestrators (e.g. shipany): service
+    // token auth; the verified user identity arrives via x-cui-user-id
+    this.app.use(
+      '/sessions',
+      createServiceAuthMiddleware(),
+      createSessionsRoutes(this.runtimeSessionService, this.streamManager)
+    );
+
+    // Apply auth middleware to ALL /api routes unless skipAuthToken is set.
+    // The MCP permission server authenticates with the per-run internal token.
     if (!this.configOverrides?.skipAuthToken) {
+      this.app.use('/api', createAuthMiddleware({
+        tokenOverride: this.configOverrides?.token,
+        getInternalTokens: () => [this.internalAuthToken]
+      }));
       if (this.configOverrides?.token) {
-        // Use custom auth middleware with token override
-        this.app.use('/api', createAuthMiddleware(this.configOverrides.token));
         this.logger.info('Using custom authentication token from CLI');
-      } else {
-        // Use default auth middleware
-        this.app.use('/api', authMiddleware);
       }
     } else {
       this.logger.warn('Authentication middleware is disabled - API endpoints are not protected!');
     }
-    
-    // API routes
+
+    // API routes (all behind auth)
+    this.app.use('/api/system', createSystemRoutes(this.processManager, this.historyReader));
+    this.app.use('/api/permissions', createPermissionRoutes(this.permissionTracker, {
+      getOwnerByStreamingId: (streamingId) => this.runtimeSessionService.getOwnerByStreamingId(streamingId)
+    }));
+    this.app.use('/api/notifications', createNotificationsRoutes(this.webPushService));
+    this.app.use('/api/team', createTeamRoutes(this.usageStatsService));
     this.app.use('/api/conversations', createConversationRoutes(
       this.processManager,
       this.historyReader,

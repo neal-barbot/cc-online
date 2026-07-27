@@ -15,10 +15,27 @@ import { FileSystemService } from './file-system-service.js';
 import { NotificationService } from './notification-service.js';
 import path from 'path';
 import { ClaudeRouterService } from './claude-router-service.js';
+import { UserSettingsService } from './user-settings-service.js';
 
 // Get the directory of this module
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+
+/**
+ * Environment variables forwarded to spawned Claude processes. Everything
+ * else in the server's environment (provider API keys for other services,
+ * cloud credentials, etc.) is withheld so one conversation cannot read
+ * secrets that belong to the server operator or to other integrations.
+ */
+const SPAWN_ENV_ALLOWLIST = new Set([
+  'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'TMPDIR', 'TERM', 'LANG', 'TZ', 'NODE_ENV',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
+  'SystemRoot', 'ComSpec', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'ProgramFiles', 'TEMP', 'TMP',
+  'LOG_LEVEL'
+]);
+
+const SPAWN_ENV_ALLOWLIST_PREFIXES = ['LC_', 'CLAUDE_', 'ANTHROPIC_', 'CUI_', 'AWS_'];
 
 /**
  * Manages Claude CLI processes and their lifecycle
@@ -40,6 +57,8 @@ export class ClaudeProcessManager extends EventEmitter {
   private fileSystemService?: FileSystemService;
   private notificationService?: NotificationService;
   private routerService?: ClaudeRouterService;
+  private internalAuthToken?: string;
+  private userSettingsService?: UserSettingsService;
 
   constructor(historyReader: ClaudeHistoryReader, statusTracker: ConversationStatusManager, claudeExecutablePath?: string, envOverrides?: Record<string, string | undefined>, toolMetricsService?: ToolMetricsService, sessionInfoService?: SessionInfoService, fileSystemService?: FileSystemService) {
     super();
@@ -55,6 +74,37 @@ export class ClaudeProcessManager extends EventEmitter {
 
   setRouterService(service?: ClaudeRouterService): void {
     this.routerService = service;
+  }
+
+  /**
+   * Set the per-run token the MCP permission server uses to authenticate
+   * callbacks to /api/permissions. Injected into every spawned process.
+   */
+  setInternalAuthToken(token: string): void {
+    this.internalAuthToken = token;
+  }
+
+  /**
+   * Set the per-user settings service used to isolate CLAUDE_CONFIG_DIR and
+   * inject per-user provider overrides for user-owned conversations.
+   */
+  setUserSettingsService(service: UserSettingsService): void {
+    this.userSettingsService = service;
+  }
+
+  /**
+   * Build the environment for spawned Claude processes from an allowlist
+   * instead of forwarding the server's full environment.
+   */
+  private buildSpawnEnv(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value === undefined) continue;
+      if (SPAWN_ENV_ALLOWLIST.has(key) || SPAWN_ENV_ALLOWLIST_PREFIXES.some(prefix => key.startsWith(prefix))) {
+        env[key] = value;
+      }
+    }
+    return { ...env, ...this.envOverrides };
   }
 
   /**
@@ -172,7 +222,7 @@ export class ClaudeProcessManager extends EventEmitter {
     const spawnConfig = {
       executablePath: config.claudeExecutablePath || this.claudeExecutablePath,
       cwd: workingDirectory || config.workingDirectory || process.cwd(),
-      env: { ...process.env, ...this.envOverrides } as NodeJS.ProcessEnv
+      env: this.buildSpawnEnv()
     };
     
     this.logger.debug('Spawn config prepared', {
@@ -207,41 +257,38 @@ export class ClaudeProcessManager extends EventEmitter {
     }
 
     try {
-      // Wait a bit for graceful shutdown
-      this.logger.debug('Waiting for graceful shutdown', { streamingId });
-      await new Promise(resolve => setTimeout(resolve, 100));
-
-      // Force kill if still running
-      if (!process.killed) {
-        this.logger.debug('Process still running, sending SIGTERM', { streamingId, pid: process.pid });
+      if (process.exitCode === null && !process.killed) {
+        this.logger.debug('Sending SIGTERM', { streamingId, pid: process.pid });
         process.kill('SIGTERM');
-        
-        // If SIGTERM doesn't work, use SIGKILL
-        const killTimeout = setTimeout(() => {
-          if (!process.killed) {
-            this.logger.warn('Process not responding to SIGTERM, sending SIGKILL', { streamingId, pid: process.pid });
-            process.kill('SIGKILL');
-          }
-        }, 5000);
-        
-        // Track timeout for cleanup
-        const sessionTimeouts = this.timeouts.get(streamingId) || [];
-        sessionTimeouts.push(killTimeout);
-        this.timeouts.set(streamingId, sessionTimeouts);
       }
 
-      // Clean up timeouts
+      // Escalate to SIGKILL if the process ignores SIGTERM. This timer holds
+      // its own reference to the ChildProcess (not the per-session maps,
+      // which are cleared below) so the escalation survives cleanup; it
+      // no-ops if the process has already exited.
+      const killTimeout = setTimeout(() => {
+        if (process.exitCode === null && process.signalCode === null) {
+          this.logger.warn('Process not responding to SIGTERM, sending SIGKILL', { streamingId, pid: process.pid });
+          try {
+            process.kill('SIGKILL');
+          } catch {
+            // Process already gone
+          }
+        }
+      }, 5000);
+      killTimeout.unref?.();
+
+      // Clean up tracked timeouts and session state
       const sessionTimeouts = this.timeouts.get(streamingId);
       if (sessionTimeouts) {
         sessionTimeouts.forEach(timeout => clearTimeout(timeout));
         this.timeouts.delete(streamingId);
       }
 
-      // Clean up
       this.processes.delete(streamingId);
       this.outputBuffers.delete(streamingId);
       this.conversationConfigs.delete(streamingId);
-      
+
       this.logger.info('Stopped and cleaned up process', { streamingId });
       return true;
     } catch (error) {
@@ -506,9 +553,22 @@ export class ClaudeProcessManager extends EventEmitter {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { NODE_OPTIONS, VSCODE_INSPECTOR_OPTIONS, ...cleanEnv } = spawnConfig.env;
       
+      // User-owned conversations get an isolated Claude data dir and their
+      // own provider overrides instead of the server operator's ~/.claude
+      let userEnv: Record<string, string> = {};
+      if (config.userId && this.userSettingsService) {
+        const claudeConfigDir = await this.userSettingsService.ensureClaudeConfigDir(config.userId);
+        userEnv = {
+          ...(await this.userSettingsService.getUserEnvOverrides(config.userId)),
+          CLAUDE_CONFIG_DIR: claudeConfigDir
+        };
+      }
+
       const envWithStreamingId = {
         ...cleanEnv,
+        ...userEnv,
         CUI_STREAMING_ID: streamingId,
+        ...(this.internalAuthToken ? { CUI_INTERNAL_TOKEN: this.internalAuthToken } : {}),
         PWD: spawnConfig.cwd,
         INIT_CWD: spawnConfig.cwd
       };
@@ -522,25 +582,36 @@ export class ClaudeProcessManager extends EventEmitter {
       this.processes.set(streamingId, process);
       this.setupProcessHandlers(streamingId, process);
       
-      // Handle spawn errors by listening for our custom event
+      // Handle spawn errors for THIS session only; other sessions'
+      // spawn-error events and listeners must not be affected
+      let spawnErrorListener: ((event: { streamingId: string; error: Error }) => void) | undefined;
       const spawnErrorPromise = new Promise<never>((_, reject) => {
-        this.once('spawn-error', (error) => {
+        spawnErrorListener = (event) => {
+          if (event.streamingId !== streamingId) {
+            return;
+          }
           this.processes.delete(streamingId);
-          reject(error);
-        });
+          reject(event.error);
+        };
+        this.on('spawn-error', spawnErrorListener);
       });
-      
+
       // Wait a bit to see if spawn fails immediately
       this.logger.debug('Waiting for spawn validation', { streamingId, ...loggerContext });
       const delayPromise = new Promise<string>(resolve => {
         setTimeout(() => {
           this.logger.debug('Spawn validation period passed, process appears stable', { streamingId, ...loggerContext });
-          this.removeAllListeners('spawn-error');
           resolve(streamingId);
         }, 100);
       });
-      
-      await Promise.race([spawnErrorPromise, delayPromise]);
+
+      try {
+        await Promise.race([spawnErrorPromise, delayPromise]);
+      } finally {
+        if (spawnErrorListener) {
+          this.off('spawn-error', spawnErrorListener);
+        }
+      }
       
       // Now wait for the system init message
       this.logger.debug('Process spawned successfully, waiting for system init message', { streamingId, ...loggerContext });
@@ -774,18 +845,12 @@ export class ClaudeProcessManager extends EventEmitter {
         stderr: 'pipe'
       });
       
-      // Log the exact command for debugging
-      const fullCommand = `${executablePath} ${args.join(' ')}`;
-      this.logger.debug('SPAWNING CLAUDE COMMAND: ' + fullCommand, { 
+      this.logger.debug('Spawning Claude command', {
         streamingId,
-        fullCommand,
         executablePath,
-        args,
         cwd,
-        env: Object.entries(env).reduce((acc, [key, value]) => {
-          acc[key] = value;
-          return acc;
-        }, {} as Record<string, string | undefined>)
+        argCount: args.length,
+        envKeys: Object.keys(env)
       });
       
       const claudeProcess = spawn(executablePath, args, {
@@ -811,9 +876,9 @@ export class ClaudeProcessManager extends EventEmitter {
             attemptedPath: executablePath,
             PATH: env.PATH
           });
-          this.emit('spawn-error', new CUIError('CLAUDE_NOT_FOUND', 'Claude CLI not found. Please ensure Claude is installed and in PATH.', 500));
+          this.emit('spawn-error', { streamingId, error: new CUIError('CLAUDE_NOT_FOUND', 'Claude CLI not found. Please ensure Claude is installed and in PATH.', 500) });
         } else {
-          this.emit('spawn-error', new CUIError('PROCESS_SPAWN_FAILED', `Failed to spawn Claude process: ${error.message}`, 500));
+          this.emit('spawn-error', { streamingId, error: new CUIError('PROCESS_SPAWN_FAILED', `Failed to spawn Claude process: ${error.message}`, 500) });
         }
       });
       
@@ -916,9 +981,19 @@ export class ClaudeProcessManager extends EventEmitter {
       this.logger.warn('No stderr stream available', { streamingId });
     }
 
-    // Handle process termination
-    process.on('close', (code, _signal) => {
+    // Handle process termination. Both 'exit' and 'close' can fire for the
+    // same process, so guard against running the close handling twice.
+    let closeHandled = false;
+    const handleTermination = (code: number | null) => {
+      if (closeHandled) {
+        return;
+      }
+      closeHandled = true;
       this.handleProcessClose(streamingId, code);
+    };
+
+    process.on('close', (code, _signal) => {
+      handleTermination(code);
     });
 
     process.on('error', (error) => {
@@ -926,17 +1001,15 @@ export class ClaudeProcessManager extends EventEmitter {
       this.handleProcessError(streamingId, error);
     });
 
-    // Handle process exit
     process.on('exit', (code, signal) => {
-      this.logger.debug('Process exited', { 
+      this.logger.debug('Process exited', {
         streamingId,
         exitCode: code,
         signal: signal,
         normalExit: code === 0,
-        timestamp: new Date().toISOString(),
-        outputBuffer: this.outputBuffers.get(streamingId) || 'No output captured'
+        timestamp: new Date().toISOString()
       });
-      this.handleProcessClose(streamingId, code);
+      handleTermination(code);
     });
   }
 

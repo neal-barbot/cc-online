@@ -1,0 +1,78 @@
+{
+  "project": {
+    "name": "NS800RT7P65_PMSM_Test",
+    "description": "PMSM电机控制系统测试项目",
+    "version": "1.0.0",
+    "target_mcu": "NS800RT7P65",
+    "sdk_version": "NS800RT7P65X-SDK-Beta-v0.1.0"
+  },
+  "motor_parameters": {
+    "type": "PMSM",
+    "pole_pairs": 4,
+    "max_current": 20.0,
+    "max_speed": 3000,
+    "rated_power": 2000,
+    "resistance": 0.1,
+    "inductance": 0.001
+  },
+  "system_config": {
+    "system_clock": 200000000,
+    "pwm_frequency": 20000,
+    "current_sampling_rate": 10000,
+    "encoder_ppr": 1000,
+    "dc_bus_voltage": 48.0
+  },
+  "peripheral_config": {
+    "EPWM": {
+      "instances": [1, 2, 3],
+      "frequency": 20000,
+      "dead_time_ns": 1000,
+      "initial_duty": 50.0,
+      "enable_fault_protection": true
+    },
+    "SDFM": {
+      "instances": [1, 2, 3],
+      "oversampling_ratio": 256,
+      "filter_type": "SINC3",
+      "enable_interrupts": true
+    },
+    "EQEP": {
+      "instance": 1,
+      "mode": "quadrature",
+      "max_position": 4294967295,
+      "enable_watchdog": false
+    }
+  },
+  "pin_assignments": {
+    "EPWM1A": "PA0",
+    "EPWM1B": "PA1",
+    "EPWM2A": "PA2",
+    "EPWM2B": "PA3",
+    "EPWM3A": "PA4",
+    "EPWM3B": "PA5",
+    "SDFM1": "PC0",
+    "SDFM2": "PC1",
+    "SDFM3": "PC2",
+    "EQEP1A": "PB0",
+    "EQEP1B": "PB1",
+    "EQEP1I": "PB2"
+  },
+  "control_parameters": {
+    "current_controller": {
+      "kp": 3.0,
+      "ki": 800.0,
+      "output_limit": 27.7
+    },
+    "speed_controller": {
+      "kp": 0.02,
+      "ki": 0.5,
+      "output_limit": 20.0
+    }
+  },
+  "protection": {
+    "over_current_threshold": 24.0,
+    "over_voltage_threshold": 60.0,
+    "under_voltage_threshold": 30.0,
+    "over_temperature_threshold": 85.0
+  }
+}

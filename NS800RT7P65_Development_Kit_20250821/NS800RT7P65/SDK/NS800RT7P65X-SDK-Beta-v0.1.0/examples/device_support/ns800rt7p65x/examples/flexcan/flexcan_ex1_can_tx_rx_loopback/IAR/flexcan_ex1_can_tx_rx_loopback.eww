@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\flexcan_ex1_can_tx_rx_loopback.ewp</path>
+  </project>
+  <batchBuild />
+</workspace>

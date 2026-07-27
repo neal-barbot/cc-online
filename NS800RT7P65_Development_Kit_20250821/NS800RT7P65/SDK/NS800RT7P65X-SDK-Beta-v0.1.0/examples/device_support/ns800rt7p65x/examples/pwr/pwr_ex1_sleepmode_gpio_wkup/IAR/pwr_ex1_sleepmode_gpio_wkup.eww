@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workspace>
+  <project>
+    <path>$WS_DIR$\pwr_ex1_sleepmode_gpio_wkup.ewp</path>
+  </project>
+  <batchBuild />
+</workspace>

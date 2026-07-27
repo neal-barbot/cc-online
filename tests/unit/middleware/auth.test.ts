@@ -163,12 +163,54 @@ describe('Auth Middleware', () => {
     it('should use config token when override not provided', () => {
       process.env.NODE_ENV = 'production';
       const middleware = createAuthMiddleware();
-      
+
       req.headers!.authorization = 'Bearer test-token-123';
-      
+
       middleware(req as Request, res as Response, next);
-      
+
       expect(next).toHaveBeenCalled();
+    });
+
+    it('should accept an internal token and mark the request as internal', () => {
+      process.env.NODE_ENV = 'production';
+      const middleware = createAuthMiddleware({
+        getInternalTokens: () => ['internal-token-xyz']
+      });
+
+      req.headers!.authorization = 'Bearer internal-token-xyz';
+
+      middleware(req as Request, res as Response, next);
+
+      expect(next).toHaveBeenCalled();
+      expect((req as any).authKind).toBe('internal');
+    });
+
+    it('should mark user-token requests as user kind', () => {
+      process.env.NODE_ENV = 'production';
+      const middleware = createAuthMiddleware({
+        getInternalTokens: () => ['internal-token-xyz']
+      });
+
+      req.headers!.authorization = 'Bearer test-token-123';
+
+      middleware(req as Request, res as Response, next);
+
+      expect(next).toHaveBeenCalled();
+      expect((req as any).authKind).toBe('user');
+    });
+
+    it('should reject tokens that match neither user nor internal tokens', () => {
+      process.env.NODE_ENV = 'production';
+      const middleware = createAuthMiddleware({
+        getInternalTokens: () => ['internal-token-xyz']
+      });
+
+      req.headers!.authorization = 'Bearer other-token';
+
+      middleware(req as Request, res as Response, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(401);
     });
   });
 

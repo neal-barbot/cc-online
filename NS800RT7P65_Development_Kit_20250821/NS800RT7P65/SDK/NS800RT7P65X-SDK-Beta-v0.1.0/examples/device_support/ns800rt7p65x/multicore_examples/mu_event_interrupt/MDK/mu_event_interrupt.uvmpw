@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<ProjectWorkspace xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_mpw.xsd">
+  <SchemaVersion>1.0</SchemaVersion>
+  <Header>### uVision Project, (C) Keil Software</Header>
+  <WorkspaceName>mu_event_interrupt</WorkspaceName>
+  <project>
+    <PathAndName>.\cpu1\mu_event_interrupt_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\cpu2\mu_event_interrupt_cpu2.uvprojx</PathAndName>
+  </project>
+</ProjectWorkspace>

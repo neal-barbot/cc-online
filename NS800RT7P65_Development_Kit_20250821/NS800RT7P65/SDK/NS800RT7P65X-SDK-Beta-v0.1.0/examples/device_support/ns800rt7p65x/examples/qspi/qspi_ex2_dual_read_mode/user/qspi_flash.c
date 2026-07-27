@@ -1,0 +1,286 @@
+/**
+ * @file       qspi_flash.c
+ * @author     Alex-J
+ * @version    v1.0.0
+ * @date       2025/03/29
+ * @brief      Function file for NS800RTxxx QSPI Flash configuration.
+ *
+ * @htmlonly
+ * <span style="font-weight: bold">History</span>
+ * @endhtmlonly
+ * Version|Auther|Date|Describe
+ * ------|----|------|--------
+ * v1.0.0|Alex-J|2025/03/29|Modify this file.
+ * <h2><center>&copy; Copyright (c) 2024 Novosense Limited.
+ * All rights reserved.</center></h2>
+ */
+#include "qspi_flash.h"
+
+/*******************************************************************************
+ * Definitions
+ ******************************************************************************/
+
+/*******************************************************************************
+ * Variables
+ ******************************************************************************/
+
+/*******************************************************************************
+ * Functions
+ ******************************************************************************/
+
+void QSPI_initPin (void)
+{
+    /* Configure GPIO pins for QSPI */
+    GPIO_setPinConfig(GPIO_15_QSPI_CS);
+    GPIO_setAnalogMode(GPIO_15, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_15, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_15, GPIO_QUAL_ASYNC);
+
+    GPIO_setPinConfig(GPIO_16_QSPI_D0);
+    GPIO_setAnalogMode(GPIO_16, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_16, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_16, GPIO_QUAL_ASYNC);
+    GPIO_setDirectionMode(GPIO_16, GPIO_DIR_MODE_IN);
+
+    GPIO_setPinConfig(GPIO_17_QSPI_D1);
+    GPIO_setAnalogMode(GPIO_17, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_17, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_17, GPIO_QUAL_ASYNC);
+    GPIO_setDirectionMode(GPIO_17, GPIO_DIR_MODE_IN);
+
+    GPIO_setPinConfig(GPIO_18_QSPI_D2);
+    GPIO_setAnalogMode(GPIO_18, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_18, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_18, GPIO_QUAL_ASYNC);
+    GPIO_setDirectionMode(GPIO_18, GPIO_DIR_MODE_IN);
+
+    GPIO_setPinConfig(GPIO_20_QSPI_D3);
+    GPIO_setAnalogMode(GPIO_20, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_20, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_20, GPIO_QUAL_ASYNC);
+    GPIO_setDirectionMode(GPIO_20, GPIO_DIR_MODE_IN);
+
+    GPIO_setPinConfig(GPIO_21_QSPI_SCLK);
+    GPIO_setAnalogMode(GPIO_21, GPIO_ANALOG_DISABLED);
+    GPIO_setPadConfig(GPIO_21, GPIO_PIN_TYPE_PULLUP);
+    GPIO_setQualificationMode(GPIO_21, GPIO_QUAL_ASYNC);
+}
+
+void QSPI_writeFlash (uint8_t *const destAddr, uint8_t *wData, uint32_t dataLen)
+{
+    uint32_t chip_addr = (uint32_t)destAddr - (uint32_t)QSPI_DEVICE_START_ADDR + QSPI->SFMCNT1.WORDVAL;
+
+    /* Enter direct communication mode */
+    QSPI_setDirectCommMode(QSPI);
+    /* Send command to enable writing */
+    QSPI_setCommPort(QSPI, FLASH_WRITE_ENABLE_CMD);
+    /* Close the QSPI bus cycle. */
+    QSPI_setDirectCommMode(QSPI);
+    /* Send command to write data */
+    QSPI_setCommPort(QSPI, FLASH_PAGE_PROG_CMD);
+
+    if ((QSPI_AddrWidth)QSPI_getAddressBytes(QSPI) == ADDRESS_4_BYTES)
+    {
+        /* Send the most significant byte of the address */
+        QSPI_setCommPort(QSPI, (uint8_t)(chip_addr >> 24));
+    }
+    /* Send the remaining bytes of the address */
+    QSPI_setCommPort(QSPI, (uint8_t)(chip_addr >> 16));
+    QSPI_setCommPort(QSPI, (uint8_t)(chip_addr >> 8));
+    QSPI_setCommPort(QSPI, (uint8_t)(chip_addr));
+    /* Write the data. */
+    for (uint32_t idx = 0; idx < dataLen; idx++)
+    {
+        QSPI_setCommPort(QSPI, wData[idx]);
+    }
+    /* Close the QSPI bus cycle. */
+    QSPI_setDirectCommMode(QSPI);
+    /* Return to ROM access mode */
+    QSPI_setRomAccessMode(QSPI);
+}
+
+void QSPI_eraseFlashSector (uint8_t * const destAddr)
+{
+    uint32_t chip_addr = (uint32_t)destAddr - (uint32_t)QSPI_DEVICE_START_ADDR + QSPI->SFMCNT1.WORDVAL;
+
+    /* Enter direct communication mode */
+    QSPI_setDirectCommMode(QSPI);
+    /* Send command to enable writing */
+    QSPI_setCommPort(QSPI, FLASH_WRITE_ENABLE_CMD);
+    /* Close the QSPI bus cycle. */
+    QSPI_setDirectCommMode(QSPI);
+    /* Send erase command */
+    QSPI_setCommPort(QSPI, FLASH_SECTOR_ERASE_CMD);
+
+    if ((QSPI_AddrWidth)QSPI_getAddressBytes(QSPI) == ADDRESS_4_BYTES)
+    {
+        /* Send the most significant byte of the address */
+        QSPI_setCommPort(QSPI, ((uint8_t)chip_addr >> 24));
+    }
+    /* Send the remaining bytes of the address */
+    QSPI_setCommPort(QSPI, ((uint8_t)chip_addr >> 16));
+    QSPI_setCommPort(QSPI, ((uint8_t)chip_addr >> 8));
+    QSPI_setCommPort(QSPI, ((uint8_t)chip_addr));
+    /* Close the QSPI bus cycle. */
+    QSPI_setDirectCommMode(QSPI);
+    /* Return to ROM access mode */
+    QSPI_setRomAccessMode(QSPI);
+}
+
+uint8_t QSPI_getFlashStatus (void)
+{
+    /* Enter direct communication mode */
+    QSPI_setDirectCommMode(QSPI);
+
+    QSPI_setCommPort(QSPI, FLASH_READ_STATUS_CMD);
+    uint8_t status = QSPI_getCommPort(QSPI) & 0x1;
+    /* Close the QSPI bus cycle. */
+    QSPI_setDirectCommMode(QSPI);
+    /* Return to ROM access mode */
+    QSPI_setRomAccessMode(QSPI);
+
+    return status;
+}
+
+/*----------------------------- GD25QXXX Flash Operation Function ----------------------------------*/
+
+static void GD25Q_waitStatus (void)
+{
+    uint8_t status = ENABLE;
+
+    while (status == ENABLE)
+    {
+        status = QSPI_getFlashStatus();
+    }
+}
+
+void GD25Q_init (void)
+{
+    QSPI_initPin();
+    QSPI_open(EXTENDED_SPI_PROTOCOL, HLCK_DIV_48, ADDRESS_3_BYTES, DEFAULT_DUMMY_CYCLE, HIGH_LVL_4_QSCK,
+              FAST_READ_DUAL_IN_OUT);
+}
+
+uint32_t GD25Q_readId(void)
+{
+    uint8_t cmd = FLASH_READ_ID_CMD;
+    uint8_t id[3] = {0};
+    uint32_t ret = 0;
+
+    QSPI_writeDirect(&cmd, 1, ENABLE);
+    QSPI_readDirect(id, sizeof(id));
+    ret = (id[0]<<16) | (id[1]<<8) | (id[2]);
+
+    return ret;
+}
+
+void GD25Q_write (uint32_t wrAddr, uint8_t *data, uint32_t dataLen)
+{
+    uint32_t tmpAddr = 0;
+    uint32_t offsetAddr = 0;
+    uint32_t startAddr = (wrAddr/FLASH_SECTOR_SIZE)*FLASH_SECTOR_SIZE;
+    uint16_t sectorAddr = (dataLen + wrAddr%FLASH_SECTOR_SIZE)/FLASH_SECTOR_SIZE + 1;
+
+    while (sectorAddr--)
+    {
+        tmpAddr = startAddr + offsetAddr;
+        QSPI_eraseFlashSector((uint8_t *)(QSPI_DEVICE_START_ADDR + tmpAddr));
+        GD25Q_waitStatus();
+        offsetAddr += FLASH_SECTOR_SIZE;
+    }
+
+    uint32_t pageCount = (dataLen + wrAddr%FLASH_PAGE_SIZE)/FLASH_PAGE_SIZE + 1;
+
+    if (pageCount == 1)
+    {
+        QSPI_writeFlash((uint8_t *)(QSPI_DEVICE_START_ADDR + wrAddr), data, dataLen);
+        GD25Q_waitStatus();
+    }
+    else
+    {
+        tmpAddr = wrAddr;
+        uint32_t firstBytes = FLASH_PAGE_SIZE - wrAddr%FLASH_PAGE_SIZE;
+        uint32_t remainBytes = dataLen - firstBytes;
+
+        QSPI_writeFlash((uint8_t *)(QSPI_DEVICE_START_ADDR + tmpAddr), data, firstBytes);
+        GD25Q_waitStatus();
+
+        tmpAddr += firstBytes;
+        data += firstBytes;
+        while (remainBytes != 0)
+        {
+            uint32_t nBytes = 0;
+            if (remainBytes <= FLASH_PAGE_SIZE)
+            {
+                nBytes = remainBytes;
+            }
+            else
+            {
+                nBytes = FLASH_PAGE_SIZE;
+            }
+
+            QSPI_writeFlash((uint8_t *)(QSPI_DEVICE_START_ADDR + tmpAddr), data, nBytes);
+            GD25Q_waitStatus();
+
+            tmpAddr += nBytes;
+            data += nBytes;
+            remainBytes -= nBytes;
+        }
+    }
+}
+
+void GD25Q_readDualFast (uint32_t rdAddr, uint8_t *data, uint32_t dataLen)
+{
+    GD25Q_waitStatus();
+
+    QSPI_selectSpiProtocol(QSPI, DUAL_SPI_PROTOCOL);
+
+    QSPI_setDirectCommMode(QSPI);
+
+    QSPI_writeDualModeD0Byte(FLASH_DUAL_FAST_READ_CMD);
+    QSPI_writeDualModeD0Byte((rdAddr>>16)&0xFF);
+    QSPI_writeDualModeD0Byte((rdAddr>>8)&0xFF);
+    QSPI_writeDualModeD0Byte((rdAddr)&0xFF);
+    QSPI_writeDualModeD0Byte(DUMMY_BYTE);
+
+    /* Read data from QSPI. */
+    for (uint32_t i = 0; i < dataLen; i++)
+    {
+        data[i] = QSPI_getCommPort(QSPI);
+    }
+
+    QSPI_setDirectCommMode(QSPI);
+
+    QSPI_selectSpiProtocol(QSPI, EXTENDED_SPI_PROTOCOL);
+
+    QSPI_setRomAccessMode(QSPI);
+}
+
+void GD25Q_readDualIOFast (uint32_t rdAddr, uint8_t *data, uint32_t dataLen)
+{
+    GD25Q_waitStatus();
+
+    QSPI_selectSpiProtocol(QSPI, DUAL_SPI_PROTOCOL);
+
+    QSPI_setDirectCommMode(QSPI);
+
+    QSPI_writeDualModeD0Byte(FLASH_DUAL_IO_FAST_READ_CMD);
+    QSPI_setCommPort(QSPI, (rdAddr>>16)&0xFF);
+    QSPI_setCommPort(QSPI, (rdAddr>>8)&0xFF);
+    QSPI_setCommPort(QSPI, (rdAddr)&0xFF);
+    QSPI_setCommPort(QSPI, 0x00);
+
+    /* Read data from QSPI. */
+    for (uint32_t i = 0; i < dataLen; i++)
+    {
+        data[i] = QSPI_getCommPort(QSPI);
+    }
+
+    QSPI_setDirectCommMode(QSPI);
+
+    QSPI_selectSpiProtocol(QSPI, EXTENDED_SPI_PROTOCOL);
+
+    QSPI_setRomAccessMode(QSPI);
+}
+
+/*--------------------------------------------------------------------------------------------------*/

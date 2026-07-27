@@ -98,10 +98,14 @@ export class ConfigService {
       const authToken = crypto.randomBytes(16).toString('hex'); // 32 character hex string
       this.logger.debug('Generated auth token', { tokenLength: authToken.length });
 
+      // Generate service token for trusted server-to-server callers
+      const serviceToken = crypto.randomBytes(32).toString('hex');
+
       // Create default config
       const config: CUIConfig = {
         machine_id: machineId,
         authToken,
+        serviceToken,
         ...DEFAULT_CONFIG
       };
 
@@ -148,6 +152,7 @@ export class ConfigService {
         // Ensure required identifiers are set from file
         machine_id: fileConfig.machine_id || (await generateMachineId()),
         authToken: fileConfig.authToken || crypto.randomBytes(16).toString('hex'),
+        serviceToken: fileConfig.serviceToken || crypto.randomBytes(32).toString('hex'),
         // Deep-merge known nested sections to ensure defaults are filled without dropping user values
         server: { ...DEFAULT_CONFIG.server, ...(fileConfig.server || {}) },
         interface: { ...DEFAULT_CONFIG.interface, ...(fileConfig.interface || {}) }
@@ -158,6 +163,7 @@ export class ConfigService {
       if (!fileConfig.interface || JSON.stringify(merged.interface) !== JSON.stringify(fileConfig.interface)) updated = true;
       if (!fileConfig.machine_id) updated = true;
       if (!fileConfig.authToken) updated = true;
+      if (!fileConfig.serviceToken) updated = true;
 
       // Final validation on fully merged config
       this.validateCompleteConfig(merged);
@@ -183,7 +189,7 @@ export class ConfigService {
       throw new Error('Configuration not initialized');
     }
 
-    this.logger.info('Updating configuration', { updates });
+    this.logger.info('Updating configuration', { updatedKeys: Object.keys(updates) });
 
     // Create a new config via deep-merge semantics so unrelated options are preserved
     const current = this.config;
@@ -210,13 +216,18 @@ export class ConfigService {
       ? { ...(current.gemini || {}), ...updates.gemini }
       : current.gemini;
 
+    const mergedTeam = updates.team
+      ? { ...(current.team || {}), ...updates.team }
+      : current.team;
+
     // Preserve machine_id and authToken regardless of updates
     const newConfig: CUIConfig = {
       ...current,
       server: mergedServer,
       interface: mergedInterface,
       gemini: mergedGemini,
-      router: mergedRouter
+      router: mergedRouter,
+      team: mergedTeam
     };
 
     // Update in-memory config

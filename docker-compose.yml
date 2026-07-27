@@ -1,0 +1,52 @@
+# CUI runtime server (team deployment, standalone box).
+#
+# 1. cp .env.example .env && edit it (domain, relay endpoint + key)
+# 2. docker compose up -d --build
+# 3. Read tokens: docker compose exec cui cat /home/cui/.cui/config.json
+#    - authToken    → operators opening the CUI web UI
+#    - serviceToken → the shipany server's RUNTIME_SERVICE_TOKEN
+#
+# Port 3001 is bound to localhost only; all external traffic goes through
+# Caddy on 443 with automatic TLS.
+
+services:
+  cui:
+    build: .
+    ports:
+      - '127.0.0.1:3001:3001'
+    volumes:
+      - cui-data:/home/cui/.cui
+      - kb-store:/data/kb-store
+    environment:
+      - LOG_LEVEL=info
+      - LOCAL_KB_STORE_DIR=/data/kb-store
+      # Claude CLI auth via relay/proxy: endpoint + its key
+      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      - CUI_DOMAIN=${CUI_DOMAIN}
+    depends_on:
+      - cui
+    restart: unless-stopped
+
+volumes:
+  cui-data:
+  kb-store:
+  caddy-data:
+  caddy-config:

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { RequestWithRequestId } from '@/types/express.js';
+import type { AuthenticatedRequest, RequestWithRequestId } from '@/types/express.js';
 import { createLogger } from '@/services/logger.js';
 import { WebPushService } from '@/services/web-push-service.js';
 
@@ -19,7 +19,7 @@ export function createNotificationsRoutes(webPush: WebPushService): Router {
   });
 
   // Register a subscription
-  router.post('/register', async (req: RequestWithRequestId, res, next) => {
+  router.post('/register', async (req: AuthenticatedRequest, res, next) => {
     try {
       await webPush.initialize();
       const subscription = req.body;
@@ -28,7 +28,7 @@ export function createNotificationsRoutes(webPush: WebPushService): Router {
         return;
       }
       const userAgent = req.get('user-agent') || '';
-      webPush.addOrUpdateSubscription(subscription, userAgent);
+      webPush.addOrUpdateSubscription(subscription, userAgent, req.cuiUserId || '');
       res.json({ success: true });
     } catch (error) {
       logger.error('Failed to register subscription', error);

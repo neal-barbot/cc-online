@@ -1,0 +1,1 @@
+此文件内的svd文件用于Novosense IDE使用

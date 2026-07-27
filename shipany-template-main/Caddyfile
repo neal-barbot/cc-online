@@ -1,0 +1,9 @@
+# Automatic HTTPS for the shipany identity layer.
+# Set SHIPANY_DOMAIN in .env (e.g. team.example.com).
+
+{$SHIPANY_DOMAIN} {
+	# flush_interval -1 keeps the proxied QA SSE stream unbuffered
+	reverse_proxy shipany:3000 {
+		flush_interval -1
+	}
+}

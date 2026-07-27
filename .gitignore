@@ -102,3 +102,6 @@ jspm_packages/
 
 # Git worktrees
 cc-worktrees/
+
+# Local oversized reference manual (exceeds GitHub's regular file limit)
+NS800RT7P65_Development_Kit_20250821/NS800RT7P65/datasheet&user_manual/NS800RT7P65D(S) 用户手册_Preliminary_Rev0.1.pdf

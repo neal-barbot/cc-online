@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<ProjectWorkspace xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_mpw.xsd">
+  <SchemaVersion>1.0</SchemaVersion>
+  <Header>### uVision Project, (C) Keil Software</Header>
+  <WorkspaceName>template</WorkspaceName>
+  <project>
+    <PathAndName>.\cpu1\template_cpu1.uvprojx</PathAndName>
+  </project>
+  <project>
+    <PathAndName>.\cpu2\template_cpu2.uvprojx</PathAndName>
+  </project>
+</ProjectWorkspace>

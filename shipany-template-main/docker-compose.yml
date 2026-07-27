@@ -1,0 +1,62 @@
+# shipany identity layer (team deployment, standalone box).
+#
+# 1. cp .env.deploy.example .env && edit it
+# 2. docker compose up -d --build
+#
+# Talks to the CUI runtime server over HTTPS using RUNTIME_SERVICE_TOKEN.
+
+services:
+  shipany:
+    build: .
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      - DATABASE_URL=postgresql://shipany:${POSTGRES_PASSWORD}@postgres:5432/shipany
+      - AUTH_SECRET=${AUTH_SECRET}
+      - AUTH_URL=https://${SHIPANY_DOMAIN}
+      - NEXT_PUBLIC_APP_URL=https://${SHIPANY_DOMAIN}
+      - RUNTIME_BASE_URL=${RUNTIME_BASE_URL}
+      - RUNTIME_SERVICE_TOKEN=${RUNTIME_SERVICE_TOKEN}
+      - LOCAL_KB_STORE_DIR=/data/kb-store
+    volumes:
+      - kb-store:/data/kb-store
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=shipany
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=shipany
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U shipany']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  caddy:
+    image: caddy:2
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      - SHIPANY_DOMAIN=${SHIPANY_DOMAIN}
+    depends_on:
+      - shipany
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+  kb-store:
+  caddy-data:
+  caddy-config:

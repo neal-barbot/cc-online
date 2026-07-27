@@ -1,11 +1,17 @@
 import { Router } from 'express';
 import { CUIError, PermissionDecisionRequest, PermissionDecisionResponse } from '@/types/index.js';
-import { RequestWithRequestId } from '@/types/express.js';
+import { AuthenticatedRequest, RequestWithRequestId } from '@/types/express.js';
 import { PermissionTracker } from '@/services/permission-tracker.js';
 import { createLogger } from '@/services/logger.js';
 
+export interface PermissionRouteOptions {
+  /** Resolve the owning user of a streaming session, if any */
+  getOwnerByStreamingId?: (streamingId: string) => string | undefined;
+}
+
 export function createPermissionRoutes(
-  permissionTracker: PermissionTracker
+  permissionTracker: PermissionTracker,
+  options?: PermissionRouteOptions
 ): Router {
   const router = Router();
   const logger = createLogger('PermissionRoutes');
@@ -91,13 +97,28 @@ export function createPermissionRoutes(
       if (!decisionRequest.action || !['approve', 'deny'].includes(decisionRequest.action)) {
         throw new CUIError('INVALID_ACTION', 'Action must be either "approve" or "deny"', 400);
       }
-      
+
+      // The MCP permission server may notify and poll, but never decide
+      const authedReq = req as AuthenticatedRequest;
+      if (authedReq.authKind === 'internal') {
+        throw new CUIError('FORBIDDEN', 'Internal callers cannot decide permissions', 403);
+      }
+
       // Get the permission request to validate it exists and is pending
       const permissions = permissionTracker.getPermissionRequests({ status: 'pending' });
       const permission = permissions.find(p => p.id === requestId);
-      
+
       if (!permission) {
         throw new CUIError('PERMISSION_NOT_FOUND', 'Permission request not found or not pending', 404);
+      }
+
+      // Service-authenticated callers may only decide permissions belonging
+      // to their asserted user's sessions; the operator token may decide all
+      if (authedReq.authKind === 'service') {
+        const owner = options?.getOwnerByStreamingId?.(permission.streamingId);
+        if (!owner || owner !== authedReq.cuiUserId) {
+          throw new CUIError('PERMISSION_NOT_FOUND', 'Permission request not found or not pending', 404);
+        }
       }
       
       // Update permission status

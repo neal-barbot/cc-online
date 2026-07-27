@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import { ConfigService } from '@/services/config-service.js';
 import { createLogger } from '@/services/logger.js';
+import type { AuthenticatedRequest } from '@/types/express.js';
 
 const logger = createLogger('AuthMiddleware');
 
@@ -33,12 +35,12 @@ export function clearRateLimitStore(): void {
  */
 function isRateLimited(ip: string): boolean {
   cleanupRateLimit();
-  
+
   const data = rateLimitStore.get(ip);
   if (!data) {
     return false;
   }
-  
+
   return data.attempts >= MAX_ATTEMPTS && Date.now() < data.resetTime;
 }
 
@@ -47,10 +49,10 @@ function isRateLimited(ip: string): boolean {
  */
 function recordFailedAttempt(ip: string): void {
   cleanupRateLimit();
-  
+
   const now = Date.now();
   const data = rateLimitStore.get(ip);
-  
+
   if (!data || now >= data.resetTime) {
     rateLimitStore.set(ip, {
       attempts: 1,
@@ -62,13 +64,49 @@ function recordFailedAttempt(ip: string): void {
 }
 
 /**
- * Creates authentication middleware for API endpoints
- * @param tokenOverride - Optional token to use instead of config token
- * @returns Express middleware function
+ * Constant-time token comparison to avoid timing side channels
  */
-export function createAuthMiddleware(tokenOverride?: string): (req: Request, res: Response, next: NextFunction) => void {
+export function tokensEqual(provided: string, expected: string): boolean {
+  const providedBuf = Buffer.from(provided);
+  const expectedBuf = Buffer.from(expected);
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
+/**
+ * Extract a Bearer token from the Authorization header, or null if absent
+ */
+export function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  return authHeader.substring(7);
+}
+
+export interface AuthMiddlewareOptions {
+  /** Token to use instead of the config authToken */
+  tokenOverride?: string;
+  /**
+   * Returns extra tokens accepted as 'internal' callers (e.g. the per-run
+   * token injected into the MCP permission server). Evaluated per request so
+   * tokens generated after middleware creation are honored.
+   */
+  getInternalTokens?: () => string[];
+}
+
+/**
+ * Creates authentication middleware for API endpoints
+ */
+export function createAuthMiddleware(tokenOverrideOrOptions?: string | AuthMiddlewareOptions): (req: Request, res: Response, next: NextFunction) => void {
+  const options: AuthMiddlewareOptions =
+    typeof tokenOverrideOrOptions === 'string'
+      ? { tokenOverride: tokenOverrideOrOptions }
+      : tokenOverrideOrOptions || {};
   return (req: Request, res: Response, next: NextFunction): void => {
-    authMiddlewareImpl(req, res, next, tokenOverride);
+    authMiddlewareImpl(req, res, next, options);
   };
 }
 
@@ -78,50 +116,55 @@ export function createAuthMiddleware(tokenOverride?: string): (req: Request, res
  * Disabled in test environment unless ENABLE_AUTH_IN_TESTS is set
  */
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
-  authMiddlewareImpl(req, res, next);
+  authMiddlewareImpl(req, res, next, {});
 }
 
-function authMiddlewareImpl(req: Request, res: Response, next: NextFunction, tokenOverride?: string): void {
+function authMiddlewareImpl(req: Request, res: Response, next: NextFunction, options: AuthMiddlewareOptions): void {
   // Skip auth in test environment unless explicitly enabled for auth tests
   if (process.env.NODE_ENV === 'test' && !process.env.ENABLE_AUTH_IN_TESTS) {
+    (req as AuthenticatedRequest).authKind = 'user';
     next();
     return;
   }
   const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
-  
+
   // Check rate limiting
   if (isRateLimited(clientIp)) {
     logger.warn('Rate limit exceeded', { ip: clientIp });
     res.status(429).json({ error: 'Too many authentication attempts. Try again later.' });
     return;
   }
-  
+
   try {
-    // Extract Bearer token from Authorization header
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractBearerToken(req);
+    if (!token) {
       recordFailedAttempt(clientIp);
       logger.debug('Missing or invalid Authorization header', { ip: clientIp });
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    
-    const token = authHeader.substring(7); // Remove 'Bearer ' prefix
-    
-    // Get expected token from config or use override
-    const expectedToken = tokenOverride ?? ConfigService.getInstance().getConfig().authToken;
-    
-    // Validate token
-    if (token !== expectedToken) {
-      recordFailedAttempt(clientIp);
-      logger.warn('Invalid auth token', { ip: clientIp });
-      res.status(401).json({ error: 'Unauthorized' });
+
+    const expectedToken = options.tokenOverride ?? ConfigService.getInstance().getConfig().authToken;
+
+    if (tokensEqual(token, expectedToken)) {
+      (req as AuthenticatedRequest).authKind = 'user';
+      logger.debug('Authentication successful', { ip: clientIp });
+      next();
       return;
     }
-    
-    // Token is valid, proceed
-    logger.debug('Authentication successful', { ip: clientIp });
-    next();
+
+    // Internal tokens (e.g. MCP permission server callbacks)
+    const internalTokens = options.getInternalTokens?.() || [];
+    if (internalTokens.some(internal => internal && tokensEqual(token, internal))) {
+      (req as AuthenticatedRequest).authKind = 'internal';
+      logger.debug('Internal authentication successful', { ip: clientIp });
+      next();
+      return;
+    }
+
+    recordFailedAttempt(clientIp);
+    logger.warn('Invalid auth token', { ip: clientIp });
+    res.status(401).json({ error: 'Unauthorized' });
   } catch (error) {
     recordFailedAttempt(clientIp);
     logger.error('Authentication error', { error, ip: clientIp });

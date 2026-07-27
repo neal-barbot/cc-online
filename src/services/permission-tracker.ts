@@ -6,6 +6,11 @@ import { NotificationService } from './notification-service.js';
 import { ConversationStatusManager } from './conversation-status-manager.js';
 import { ClaudeHistoryReader } from './claude-history-reader.js';
 
+export interface PermissionPolicy {
+  autoApproveTools?: string[];
+  autoDenyTools?: string[];
+}
+
 /**
  * Service to track permission requests from Claude CLI via MCP
  */
@@ -14,9 +19,17 @@ export class PermissionTracker extends EventEmitter {
   private notificationService?: NotificationService;
   private conversationStatusManager?: ConversationStatusManager;
   private historyReader?: ClaudeHistoryReader;
+  private policy?: PermissionPolicy;
 
   constructor() {
     super();
+  }
+
+  /**
+   * Set the team permission policy. Deny rules win over approve rules.
+   */
+  setPolicy(policy?: PermissionPolicy): void {
+    this.policy = policy;
   }
 
   /**
@@ -56,6 +69,21 @@ export class PermissionTracker extends EventEmitter {
 
     this.permissionRequests.set(id, request);
     logger.info('Permission request added', { id, toolName, streamingId });
+
+    // Apply team policy before involving a human
+    if (this.policy?.autoDenyTools?.includes(toolName)) {
+      request.status = 'denied';
+      request.denyReason = 'Denied by team policy';
+      logger.info('Permission auto-denied by team policy', { id, toolName });
+      this.emit('permission_updated', request);
+      return request;
+    }
+    if (this.policy?.autoApproveTools?.includes(toolName)) {
+      request.status = 'approved';
+      logger.info('Permission auto-approved by team policy', { id, toolName });
+      this.emit('permission_updated', request);
+      return request;
+    }
 
     // Emit event for new permission request
     this.emit('permission_request', request);

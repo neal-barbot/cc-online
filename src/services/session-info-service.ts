@@ -16,6 +16,7 @@ type SessionRow = {
   continuation_session_id: string;
   initial_commit_head: string;
   permission_mode: string;
+  user_id: string;
 };
 
 /**
@@ -36,6 +37,7 @@ export class SessionInfoService {
   private updateSessionStmt!: Database.Statement;
   private deleteSessionStmt!: Database.Statement;
   private getAllStmt!: Database.Statement;
+  private getByUserStmt!: Database.Statement;
   private countStmt!: Database.Statement;
   private archiveAllStmt!: Database.Statement;
   private setMetadataStmt!: Database.Statement;
@@ -105,7 +107,8 @@ export class SessionInfoService {
           archived INTEGER NOT NULL DEFAULT 0,
           continuation_session_id TEXT NOT NULL DEFAULT '',
           initial_commit_head TEXT NOT NULL DEFAULT '',
-          permission_mode TEXT NOT NULL DEFAULT 'default'
+          permission_mode TEXT NOT NULL DEFAULT 'default',
+          user_id TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS metadata (
           key TEXT PRIMARY KEY,
@@ -113,6 +116,7 @@ export class SessionInfoService {
         );
       `);
 
+      this.migrateSchema();
       this.prepareStatements();
       this.ensureMetadata();
       this.isInitialized = true;
@@ -120,6 +124,15 @@ export class SessionInfoService {
       this.logger.error('Failed to initialize session info database', error);
       throw new Error(`Session info database initialization failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  private migrateSchema(): void {
+    const columns = this.db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>;
+    if (!columns.some(column => column.name === 'user_id')) {
+      this.db.exec("ALTER TABLE sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
+      this.logger.info('Migrated sessions table: added user_id column');
+    }
+    this.db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)');
   }
 
   private prepareStatements(): void {
@@ -135,7 +148,8 @@ export class SessionInfoService {
         archived,
         continuation_session_id,
         initial_commit_head,
-        permission_mode
+        permission_mode,
+        user_id
       ) VALUES (
         @session_id,
         @custom_name,
@@ -146,7 +160,8 @@ export class SessionInfoService {
         @archived,
         @continuation_session_id,
         @initial_commit_head,
-        @permission_mode
+        @permission_mode,
+        @user_id
       )
     `);
     this.updateSessionStmt = this.db.prepare(`
@@ -158,11 +173,13 @@ export class SessionInfoService {
         continuation_session_id=@continuation_session_id,
         initial_commit_head=@initial_commit_head,
         permission_mode=@permission_mode,
-        version=@version
+        version=@version,
+        user_id=@user_id
       WHERE session_id=@session_id
     `);
     this.deleteSessionStmt = this.db.prepare('DELETE FROM sessions WHERE session_id = ?');
     this.getAllStmt = this.db.prepare('SELECT * FROM sessions');
+    this.getByUserStmt = this.db.prepare('SELECT * FROM sessions WHERE user_id = ?');
     this.countStmt = this.db.prepare('SELECT COUNT(*) as count FROM sessions');
     this.archiveAllStmt = this.db.prepare('UPDATE sessions SET archived=1, updated_at=@updated_at WHERE archived=0');
     this.setMetadataStmt = this.db.prepare('INSERT INTO metadata (key, value) VALUES (@key, @value) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
@@ -173,9 +190,11 @@ export class SessionInfoService {
     const now = new Date().toISOString();
     const schema = this.getMetadataStmt.get('schema_version') as { value?: string } | undefined;
     if (!schema) {
-      this.setMetadataStmt.run({ key: 'schema_version', value: '3' });
+      this.setMetadataStmt.run({ key: 'schema_version', value: '4' });
       this.setMetadataStmt.run({ key: 'created_at', value: now });
       this.setMetadataStmt.run({ key: 'last_updated', value: now });
+    } else if (Number(schema.value) < 4) {
+      this.setMetadataStmt.run({ key: 'schema_version', value: '4' });
     }
   }
 
@@ -189,7 +208,8 @@ export class SessionInfoService {
       archived: !!row.archived,
       continuation_session_id: row.continuation_session_id,
       initial_commit_head: row.initial_commit_head,
-      permission_mode: row.permission_mode
+      permission_mode: row.permission_mode,
+      user_id: row.user_id || ''
     };
   }
 
@@ -205,24 +225,26 @@ export class SessionInfoService {
         custom_name: '',
         created_at: now,
         updated_at: now,
-        version: 3,
+        version: 4,
         pinned: false,
         archived: false,
         continuation_session_id: '',
         initial_commit_head: '',
-        permission_mode: 'default'
+        permission_mode: 'default',
+        user_id: ''
       };
       this.insertSessionStmt.run({
         session_id: sessionId,
         custom_name: '',
         created_at: now,
         updated_at: now,
-        version: 3,
+        version: 4,
         pinned: 0,
         archived: 0,
         continuation_session_id: '',
         initial_commit_head: '',
-        permission_mode: 'default'
+        permission_mode: 'default',
+        user_id: ''
       });
       this.setMetadataStmt.run({ key: 'last_updated', value: now });
       return defaultSession;
@@ -233,12 +255,13 @@ export class SessionInfoService {
         custom_name: '',
         created_at: now,
         updated_at: now,
-        version: 3,
+        version: 4,
         pinned: false,
         archived: false,
         continuation_session_id: '',
         initial_commit_head: '',
-        permission_mode: 'default'
+        permission_mode: 'default',
+        user_id: ''
       };
     }
   }
@@ -262,7 +285,8 @@ export class SessionInfoService {
           continuation_session_id: updatedSession.continuation_session_id,
           initial_commit_head: updatedSession.initial_commit_head,
           permission_mode: updatedSession.permission_mode,
-          version: updatedSession.version
+          version: updatedSession.version,
+          user_id: updatedSession.user_id || ''
         });
         this.setMetadataStmt.run({ key: 'last_updated', value: now });
         return updatedSession;
@@ -271,12 +295,13 @@ export class SessionInfoService {
           custom_name: '',
           created_at: now,
           updated_at: now,
-          version: 3,
+          version: 4,
           pinned: false,
           archived: false,
           continuation_session_id: '',
           initial_commit_head: '',
           permission_mode: 'default',
+          user_id: '',
           ...updates
         };
         this.insertSessionStmt.run({
@@ -289,7 +314,8 @@ export class SessionInfoService {
           archived: newSession.archived ? 1 : 0,
           continuation_session_id: newSession.continuation_session_id,
           initial_commit_head: newSession.initial_commit_head,
-          permission_mode: newSession.permission_mode
+          permission_mode: newSession.permission_mode,
+          user_id: newSession.user_id || ''
         });
         this.setMetadataStmt.run({ key: 'last_updated', value: now });
         return newSession;
@@ -321,10 +347,12 @@ export class SessionInfoService {
     }
   }
 
-  async getAllSessionInfo(): Promise<Record<string, SessionInfo>> {
-    this.logger.debug('Getting all session info');
+  async getAllSessionInfo(userId?: string): Promise<Record<string, SessionInfo>> {
+    this.logger.debug('Getting all session info', { userId });
     try {
-      const rows = this.getAllStmt.all() as Array<SessionRow & { session_id: string }>;
+      const rows = (userId !== undefined
+        ? this.getByUserStmt.all(userId)
+        : this.getAllStmt.all()) as Array<SessionRow & { session_id: string }>;
       const result: Record<string, SessionInfo> = {};
       for (const row of rows) {
         result[row.session_id] = this.mapRow(row);
@@ -410,18 +438,20 @@ export class SessionInfoService {
           archived,
           continuation_session_id,
           initial_commit_head,
-          permission_mode
+          permission_mode,
+          user_id
         ) VALUES (
           @session_id,
           '',
           @now,
           @now,
-          3,
+          4,
           0,
           0,
           '',
           '',
-          'default'
+          'default',
+          ''
         )
       `);
       const transaction = this.db.transaction((ids: string[]) => {

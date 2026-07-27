@@ -21,6 +21,7 @@ interface SubscriptionRow {
   created_at: string;
   last_seen: string;
   expired: number;
+  user_id: string;
 }
 
 export class WebPushService {
@@ -36,6 +37,7 @@ export class WebPushService {
   private deleteStmt!: Database.Statement;
   private upsertSeenStmt!: Database.Statement;
   private listStmt!: Database.Statement;
+  private listByUserStmt!: Database.Statement;
   private countStmt!: Database.Statement;
 
   private constructor(customConfigDir?: string) {
@@ -77,10 +79,12 @@ export class WebPushService {
           user_agent TEXT NOT NULL DEFAULT '',
           created_at TEXT NOT NULL,
           last_seen TEXT NOT NULL,
-          expired INTEGER NOT NULL DEFAULT 0
+          expired INTEGER NOT NULL DEFAULT 0,
+          user_id TEXT NOT NULL DEFAULT ''
         );
       `);
 
+      this.migrateSchema();
       this.prepareStatements();
       this.configureVapid();
       this.isInitialized = true;
@@ -90,13 +94,23 @@ export class WebPushService {
     }
   }
 
+  private migrateSchema(): void {
+    const columns = this.db.prepare('PRAGMA table_info(subscriptions)').all() as Array<{ name: string }>;
+    if (!columns.some(column => column.name === 'user_id')) {
+      this.db.exec("ALTER TABLE subscriptions ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
+      this.logger.info('Migrated subscriptions table: added user_id column');
+    }
+    this.db.exec('CREATE INDEX IF NOT EXISTS idx_subscriptions_user_id ON subscriptions(user_id)');
+  }
+
   private prepareStatements(): void {
     this.insertStmt = this.db.prepare(
-      'INSERT OR REPLACE INTO subscriptions (endpoint, p256dh, auth, user_agent, created_at, last_seen, expired) VALUES (?, ?, ?, ?, COALESCE((SELECT created_at FROM subscriptions WHERE endpoint = ?), ?), ?, 0)'
+      'INSERT OR REPLACE INTO subscriptions (endpoint, p256dh, auth, user_agent, created_at, last_seen, expired, user_id) VALUES (?, ?, ?, ?, COALESCE((SELECT created_at FROM subscriptions WHERE endpoint = ?), ?), ?, 0, ?)'
     );
     this.deleteStmt = this.db.prepare('DELETE FROM subscriptions WHERE endpoint = ?');
     this.upsertSeenStmt = this.db.prepare('UPDATE subscriptions SET last_seen = ?, expired = ? WHERE endpoint = ?');
     this.listStmt = this.db.prepare('SELECT * FROM subscriptions WHERE expired = 0');
+    this.listByUserStmt = this.db.prepare('SELECT * FROM subscriptions WHERE expired = 0 AND user_id = ?');
     this.countStmt = this.db.prepare('SELECT COUNT(*) as count FROM subscriptions WHERE expired = 0');
   }
 
@@ -169,27 +183,30 @@ export class WebPushService {
     return row?.count || 0;
   }
 
-  addOrUpdateSubscription(subscription: PushSubscription, userAgent = ''): void {
+  addOrUpdateSubscription(subscription: PushSubscription, userAgent = '', userId = ''): void {
     const now = new Date().toISOString();
     const { endpoint, keys } = subscription as unknown as { endpoint: string; keys: { p256dh: string; auth: string } };
     if (!endpoint || !keys?.p256dh || !keys?.auth) {
       throw new Error('Invalid subscription payload: missing endpoint/keys');
     }
 
-    this.insertStmt.run(endpoint, keys.p256dh, keys.auth, userAgent || '', endpoint, now, now);
+    this.insertStmt.run(endpoint, keys.p256dh, keys.auth, userAgent || '', endpoint, now, now, userId || '');
   }
 
   removeSubscriptionByEndpoint(endpoint: string): void {
     this.deleteStmt.run(endpoint);
   }
 
-  listSubscriptions(): SubscriptionRow[] {
+  listSubscriptions(userId?: string): SubscriptionRow[] {
+    if (userId !== undefined) {
+      return this.listByUserStmt.all(userId) as SubscriptionRow[];
+    }
     return this.listStmt.all() as SubscriptionRow[];
   }
 
-  async broadcast(payload: WebPushPayload): Promise<{ sent: number; failed: number }>{
+  async broadcast(payload: WebPushPayload, userId?: string): Promise<{ sent: number; failed: number }>{
     await this.initialize();
-    const subs = this.listSubscriptions();
+    const subs = this.listSubscriptions(userId);
     let sent = 0;
     let failed = 0;
     await Promise.all(

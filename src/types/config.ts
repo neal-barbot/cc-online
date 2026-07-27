@@ -22,6 +22,24 @@ export interface GeminiConfig {
   model?: string;
 }
 
+export interface TeamConfig {
+  /**
+   * Tool names auto-approved without prompting (e.g. ["Read", "Grep"]).
+   * Applied to every session's permission requests.
+   */
+  autoApproveTools?: string[];
+
+  /**
+   * Tool names always denied, regardless of who asks.
+   */
+  autoDenyTools?: string[];
+
+  /**
+   * Max runtime sessions a user may start per UTC day. 0/undefined = unlimited.
+   */
+  dailySessionQuota?: number;
+}
+
 export interface InterfaceConfig {
   colorScheme: 'light' | 'dark' | 'system';
   language: string;
@@ -56,6 +74,13 @@ export interface CUIConfig {
   authToken: string;
 
   /**
+   * Service token for trusted server-to-server callers (e.g. the shipany
+   * orchestrator). Callers presenting this token may assert a user identity
+   * via the x-cui-user-id header. Generated on first run.
+   */
+  serviceToken: string;
+
+  /**
    * Gemini API configuration (optional)
    */
   gemini?: GeminiConfig;
@@ -69,12 +94,17 @@ export interface CUIConfig {
    * Interface preferences and settings
    */
   interface: InterfaceConfig;
+
+  /**
+   * Team policies: tool approval rules and per-user quotas
+   */
+  team?: TeamConfig;
 }
 
 /**
  * Default configuration values
  */
-export const DEFAULT_CONFIG: Omit<CUIConfig, 'machine_id' | 'authToken'> = {
+export const DEFAULT_CONFIG: Omit<CUIConfig, 'machine_id' | 'authToken' | 'serviceToken'> = {
   server: {
     host: 'localhost',
     port: 3001

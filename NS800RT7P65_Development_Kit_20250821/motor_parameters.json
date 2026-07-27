@@ -1,0 +1,20 @@
+{
+  "project": {
+    "name": "NS800RT7P65_PMSM_Control",
+    "description": "三相PMSM电机控制系统",
+    "version": "1.0.0"
+  },
+  "motor": {
+    "type": "PMSM",
+    "pole_pairs": 4,
+    "max_current": 20.0,
+    "max_speed": 3000,
+    "rated_power": 2000
+  },
+  "system": {
+    "system_clock": 200000000,
+    "pwm_frequency": 20000,
+    "dc_bus_voltage": 48.0,
+    "current_sampling_rate": 10000
+  }
+}
